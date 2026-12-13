@@ -96,18 +96,19 @@ Using an open-loop `ramping-arrival-rate` schedule (`1 → 14 → 1 req/s`, `6.5
 
 | Metric | Custom Controller (`autoscaler`) | HPA Baseline (`autoscaler-baseline`) | Diff | Data Type |
 |---|---:|---:|---:|---|
-| Completed Requests (k6) | `2,721` (`6.98 req/s`) | `2,729` (`6.99 req/s`) | `-0.3%` | **MEASURED** |
+| Completed Requests (`k6`) | `2,721` (`6.976 req/s`) | `2,729` (`6.989 req/s`) | `-0.3%` (`-0.2%` rate) | **MEASURED** |
 | Avg Request Rate (Prometheus) | `8.085 req/s` | `8.228 req/s` | `-1.7%` | **MEASURED** |
-| p95 Latency (Prometheus / k6) | `0.9637 s` / `2.19 s` | `0.2452 s` / `0.382 s` | `+293%` | **MEASURED** |
+| p95 Latency (Prometheus) | `0.9637 s` | `0.2452 s` | `+293.0%` | **MEASURED** |
+| p95 Latency (`k6` client-side) | `2.1900 s` | `0.3823 s` | `+472.9%` | **MEASURED** |
 | Error Rate | `0.00%` (`0.0000 req/s`) | `0.00%` (`0.0000 req/s`) | — | **MEASURED** |
 | Avg Replicas (Prometheus) | `4.00` | `4.33` | `-7.6%` | **MEASURED** |
 | Pod-Hours | `0.4332` | `0.4689` | `-7.6%` | **ESTIMATED** |
-| Estimated Carbon (`427.56 gCO2/kWh`, `10W`) | `1.85 gCO2` | `2.00 gCO2` | `-7.5%` | **SYNTHETIC / ESTIMATED** |
+| Estimated Carbon (`427.56 gCO2/kWh`, `10W`) | `1.85 gCO2` | `2.00 gCO2` | `-7.5%` (`-7.6%` unrounded) | **SYNTHETIC / ESTIMATED** |
 | Estimated Cost (`$0.07680/hr/replica`) | `$0.03327` | `$0.03602` | `-7.6%` | **SIMULATED / ESTIMATED** |
 
 ![Evaluation Comparison Chart](docs/images/comparison_chart.png)
 
-> **Key Trade-off Explained**: Under equivalent open-loop traffic (`2,721` vs `2,729` requests, `0%` errors), the custom controller exercised `defer: 1`, `urgent_scale_up: 2`, `cooldown: 1`, and `no_change: 12`, using **`7.6%` fewer pod-hours** (and lower synthetic carbon / simulated cost), while HPA reacted sooner during the ramp (`15s` sync vs `60s` reconcile loop) for lower transient p95 latency (`0.25s` vs `0.96s`). Additional closed-loop suites (`steady-load.js`, `daily-cycle.js`, and archived `spike-load.js`) are documented in [docs/TESTING_AND_EVALUATION.md](docs/TESTING_AND_EVALUATION.md) and `results/`.
+> **Key Trade-off & Methodology Notes**: Under equivalent open-loop traffic (`2,721` vs `2,729` requests, `0%` errors), the custom controller exercised `defer: 1`, `urgent_scale_up: 2`, `cooldown: 1`, and `no_change: 12`, using **`7.6%` fewer pod-hours** (and lower synthetic carbon / simulated cost), while HPA reacted sooner during the ramp (`15s` sync vs `60s` reconcile loop) for lower transient p95 latency (`0.2452 s` vs `0.9637 s` Prometheus; `0.3823 s` vs `2.1900 s` `k6`). Prometheus `avg_request_rate_rps` (`~8.1–8.2 req/s`) exceeds `k6` average rate (`~6.98 req/s`) because `evaluate.py` rounds `0.1083 h` (`6.5 min`) to a `6m` subquery window shifted by a `20s` post-test scrape wait. Additional closed-loop suites (`steady-load.js`, `daily-cycle.js`, and archived `spike-load.js`) and full rounding/methodology notes are documented in [docs/TESTING_AND_EVALUATION.md](docs/TESTING_AND_EVALUATION.md) and `results/`.
 
 ---
 
