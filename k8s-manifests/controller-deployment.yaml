@@ -54,7 +54,7 @@ spec:
             - name: CONTROLLER_CARBON_DEFER_THRESHOLD
               value: "200"
             - name: CONTROLLER_COST_DEFER_THRESHOLD
-              value: "0.08"
+              value: "0.06"
             - name: CONTROLLER_LOOP_INTERVAL_SECONDS
               value: "60"
             - name: FORECASTING_SERVICE_URL

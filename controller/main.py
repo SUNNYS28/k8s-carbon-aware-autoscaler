@@ -114,6 +114,7 @@ FORECASTING_SERVICE_URL = os.getenv("FORECASTING_SERVICE_URL", "http://forecasti
 CARBON_COST_SERVICE_URL = os.getenv("CARBON_COST_SERVICE_URL", "http://carbon-cost-service:8002")
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://prometheus-operated.monitoring.svc.cluster.local:9090")
 HTTP_TIMEOUT = int(os.getenv("CONTROLLER_HTTP_TIMEOUT_SECONDS", "5"))
+REPLICA_CAPACITY_RPS = float(os.getenv("REPLICA_CAPACITY_RPS", "10"))
 
 cfg = PolicyConfig(
     min_replicas=int(os.getenv("CONTROLLER_MIN_REPLICAS", "1")),
@@ -231,9 +232,8 @@ def get_current_load(current_replicas: int) -> float:
         results = data.get("data", {}).get("result", [])
         if results:
             total_rps = float(results[0]["value"][1])
-            # Assume each replica can handle ~10 req/s at full capacity
-            per_replica_capacity = float(os.getenv("REPLICA_CAPACITY_RPS", "10"))
-            val = total_rps / (current_replicas * per_replica_capacity)
+            # Normalize req/s to capacity fraction using REPLICA_CAPACITY_RPS
+            val = total_rps / (max(1, current_replicas) * REPLICA_CAPACITY_RPS)
             if math.isfinite(val) and val >= 0:
                 return val
     except Exception:
@@ -244,9 +244,37 @@ def get_current_load(current_replicas: int) -> float:
 
 
 # ── Helper: query forecasting service ────────────────────────────────────────
-def get_forecast() -> tuple[float | None, str, str | None]:
+def parse_forecast_response(
+    data: dict,
+    current_replicas: int,
+    replica_capacity_rps: float = REPLICA_CAPACITY_RPS,
+) -> tuple[float | None, str, str | None]:
     """
-    Query the forecasting service for predicted load.
+    Parse and normalize /predict response into a 0.0-1.0+ capacity fraction.
+    Ignores synthetic_fallback predictions so the controller falls back cleanly
+    to observed current_load when Prometheus history is unavailable.
+    """
+    data_source = data.get("data_source", "unknown")
+    method = data.get("method", "unknown")
+    warning = data.get("warning")
+
+    if data_source == "synthetic_fallback":
+        logger.warning(
+            "Forecasting service used synthetic_fallback; falling back to current load only"
+        )
+        return None, "synthetic_fallback_ignored", warning
+
+    predicted_rps = float(data["predicted_value"])
+    capacity = max(1, current_replicas) * max(0.1, replica_capacity_rps)
+    normalized = max(0.0, predicted_rps / capacity)
+    if not math.isfinite(normalized):
+        return None, "invalid_forecast", "Non-finite forecast value"
+    return normalized, method, warning
+
+
+def get_forecast(current_replicas: int) -> tuple[float | None, str, str | None]:
+    """
+    Query the forecasting service for predicted load (normalized capacity fraction).
     Returns (predicted_load, method, warning) or (None, "unavailable", error_msg).
     """
     url = f"{FORECASTING_SERVICE_URL}/predict"
@@ -257,11 +285,7 @@ def get_forecast() -> tuple[float | None, str, str | None]:
         )
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             data = json.loads(resp.read())
-        return (
-            float(data["predicted_value"]),
-            data.get("method", "unknown"),
-            data.get("warning"),
-        )
+        return parse_forecast_response(data, current_replicas, REPLICA_CAPACITY_RPS)
     except Exception as exc:
         logger.warning("Forecasting service unavailable: %s", exc)
         LOOP_ERRORS.labels(error_type="forecast_fetch").inc()
@@ -307,7 +331,7 @@ def reconcile(apps_v1) -> None:
         current_load = get_current_load(current_replicas)
 
         # 2. Forecast
-        forecast_load, forecast_method, forecast_warning = get_forecast()
+        forecast_load, forecast_method, forecast_warning = get_forecast(current_replicas)
 
         # 3. Signals
         carbon, cost, carbon_src, cost_src = get_signals()

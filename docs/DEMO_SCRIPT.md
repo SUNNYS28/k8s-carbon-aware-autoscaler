@@ -114,7 +114,10 @@ kubectl get pods -n autoscaler
 
 ```bash
 source .venv/bin/activate
+# Quick offline demo output:
 python scripts/evaluate.py --dry-run
+# Or query live Prometheus after running a load test:
+python scripts/evaluate.py --prometheus-url http://localhost:9090 --duration-hours 0.12
 ```
 
 **Show output**:
@@ -142,7 +145,7 @@ open results/comparison_chart.png
 
 2. **Honest labeling**: Every simulated/synthetic value is clearly marked in code, logs, and outputs. We don't claim to be saving real money or real CO₂.
 
-3. **Testable**: 60 unit tests cover all policy edge cases. Run `python -m pytest tests/ -v` — all pass.
+3. **Testable**: 63 unit tests cover all policy, forecasting, and signal provider edge cases. Run `python -m pytest tests/ -v` — all pass.
 
 4. **Explainable**: Every controller decision has a structured reason string logged to stdout.
 
@@ -160,3 +163,5 @@ open results/comparison_chart.png
 
 **"What happens if the carbon API is down?"**
 "The controller falls back to fixture data with a warning. Urgent scaling still works. The fixture is clearly labeled. See the controller logs: 'source: fixture_fallback'."
+
+For a full list of 15 academic viva and SRE interview questions with answers, see [VIVA_AND_INTERVIEW_QA.md](VIVA_AND_INTERVIEW_QA.md).

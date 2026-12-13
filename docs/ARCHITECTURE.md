@@ -1,5 +1,7 @@
 # Architecture: Cost/Carbon-Aware Kubernetes Autoscaler
 
+![System Architecture](images/architecture-diagram.png)
+
 ## Component Overview
 
 The system has six distinct components, each with a single responsibility:
@@ -237,7 +239,7 @@ The fixture is a 24-hour synthetic profile. It is clearly labeled everywhere as 
 
 ## Key Design Decisions
 
-See [DECISIONS.md](DECISIONS.md) for full rationale. Summary:
+See [DECISIONS.md](DECISIONS.md) and [docs/adr/](adr/) for full rationale. Summary:
 
 1. **Python for all services** — single language, fast iteration, matches student familiarity
 2. **SES forecasting** — simple, interpretable, no training data needed beyond recent Prometheus history

@@ -68,7 +68,7 @@ FORECAST_HORIZON_MINUTES = int(os.getenv("FORECAST_HORIZON_MINUTES", "10"))
 PROMETHEUS_LOOKBACK_MINUTES = int(os.getenv("PROMETHEUS_LOOKBACK_MINUTES", "30"))
 PROMETHEUS_METRIC_QUERY = os.getenv(
     "PROMETHEUS_METRIC_QUERY",
-    'rate(http_requests_total[1m])',
+    'sum(rate(http_requests_total{namespace="autoscaler"}[1m]))',
 )
 
 

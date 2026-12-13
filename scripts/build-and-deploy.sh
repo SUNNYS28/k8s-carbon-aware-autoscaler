@@ -28,12 +28,21 @@ warn()  { echo -e "${YELLOW}[WARN]${NC} $*"; }
 step()  { echo -e "${BLUE}[STEP]${NC} $*"; }
 error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 
+# ── Detect target platform ────────────────────────────────────────────────────
+ARCH="$(uname -m)"
+case "${ARCH}" in
+    arm64|aarch64) DEFAULT_PLATFORM="linux/arm64" ;;
+    x86_64|amd64)  DEFAULT_PLATFORM="linux/amd64" ;;
+    *)             DEFAULT_PLATFORM="linux/${ARCH}" ;;
+esac
+TARGET_PLATFORM="${TARGET_PLATFORM:-${DEFAULT_PLATFORM}}"
+
 # ── Build images ──────────────────────────────────────────────────────────────
 build_image() {
     local name="$1" tag="$2" context="$3"
-    step "Building image ${name}:${tag}..."
+    step "Building image ${name}:${tag} (${TARGET_PLATFORM})..."
     docker build \
-        --platform linux/amd64 \
+        --platform "${TARGET_PLATFORM}" \
         -t "${name}:${tag}" \
         "${context}"
     info "  Built ${name}:${tag}"
@@ -87,6 +96,16 @@ kubectl apply -f "${PROJECT_ROOT}/k8s-manifests/controller-deployment.yaml"
 # ServiceMonitors (Prometheus scraping)
 kubectl apply -f "${PROJECT_ROOT}/k8s-manifests/service-monitors.yaml" || \
     warn "ServiceMonitors failed (Prometheus CRDs may not be installed) — scraping via annotations"
+
+# Grafana dashboard ConfigMap (auto-loaded by grafana-sc-dashboard sidecar)
+if [ -f "${PROJECT_ROOT}/k8s-manifests/grafana-dashboards/autoscaler-dashboard.json" ]; then
+    step "Provisioning Grafana dashboard ConfigMap..."
+    kubectl create configmap autoscaler-dashboard \
+        -n monitoring \
+        --from-file=autoscaler-dashboard.json="${PROJECT_ROOT}/k8s-manifests/grafana-dashboards/autoscaler-dashboard.json" \
+        --dry-run=client -o yaml | kubectl apply -f -
+    kubectl label configmap autoscaler-dashboard -n monitoring grafana_dashboard=1 --overwrite
+fi
 
 # ── Rollout restart to pick up re-imported images ─────────────────────────────
 # k3d clusters may lose imported images after restart; rollout restart ensures

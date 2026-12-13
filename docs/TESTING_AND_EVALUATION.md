@@ -22,7 +22,14 @@ source .venv/bin/activate
 python -m pytest tests/ -v
 ```
 
-**Expected**: 60 passed, 6 warnings (statsmodels divide-by-zero on constant series edge case — benign)
+**Expected**: 63 passed, 6 warnings (statsmodels divide-by-zero on constant series edge case — benign)
+
+### test_controller_forecast.py (3 tests)
+
+Tests controller forecast parsing and normalization (`controller/main.py`):
+- Normalizes Prometheus RPS predictions into capacity fractions using `current_replicas * REPLICA_CAPACITY_RPS`
+- Ignores `synthetic_fallback` forecast responses so the controller falls back cleanly to observed load
+- Clamps negative predictions to `0.0`
 
 ### test_policy.py (28 tests)
 
@@ -97,8 +104,9 @@ curl http://localhost:8090/metrics | grep controller_
 
 | Script | Duration | VU Pattern | Purpose |
 |---|---|---|---|
-| `load-tests/steady-load.js` | 8 minutes | Ramp up → hold at 50 VU → ramp down | Baseline comparison |
-| `load-tests/spike-load.js` | 10 minutes | Low → spike to 200 VU → back to low | Test urgent scaling |
+| `load-tests/steady-load.js` | 2 minutes (default) | Constant 10 VUs | Baseline steady load comparison |
+| `load-tests/spike-load.js` | 7 minutes | 0 → 5 → 40 → 5 → 0 VUs | Test urgent scaling under traffic spikes |
+| `load-tests/daily-cycle.js` | 5 minutes | 4 → 15 → 12 → 28 → 6 → 0 VUs | Compressed daily ramp/plateau/peak/cool-down |
 
 **Run**:
 ```bash
@@ -185,6 +193,34 @@ The custom controller should show **comparable latency and error rate** to the H
 2. The workload is trivial (FastAPI + optional CPU stress). Real savings in production would differ.
 3. The 60-second loop interval means the controller is less reactive than the HPA's ~15-second check.
 4. A dry-run comparison chart shows synthetic example values — these are illustrative, not actual results.
+
+---
+
+## Measured Evaluation Results (2026-12-13)
+
+Sequential 7-minute identical `spike-load.js` runs executed in-cluster (`grafana/k6:latest` v2.4.0) against `autoscaler-baseline` (HPA) and `autoscaler` (custom controller), measured via Prometheus and `scripts/evaluate.py`:
+
+| Metric | Custom Controller (`autoscaler`) | HPA Baseline (`autoscaler-baseline`) | Diff | Data Label |
+|---|---:|---:|---:|---|
+| Avg Request Rate (Prometheus) | `13.0270 req/s` | `8.0060 req/s` | `+62.7%` | **MEASURED** |
+| p95 Latency (Prometheus) | `2.2930 s` | `2.3318 s` | `-1.7%` | **MEASURED** |
+| Error Rate (Prometheus) | `0.0000 req/s` | `0.0000 req/s` | `N/A` | **MEASURED** |
+| k6 Client Throughput | `12.47 req/s` (5,241 reqs) | `9.01 req/s` (3,786 reqs) | `+38.4%` | **MEASURED** |
+| k6 Client p95 Latency | `2.41 s` (max `3.14 s`) | `4.95 s` (max `11.87 s`) | `-51.3%` | **MEASURED** |
+| k6 Failed Requests | `0.00%` (0/5,241) | `0.18%` (7/3,786) | — | **MEASURED** |
+| Workload Pod Restarts | `0` | `2` per Pod | — | **MEASURED** |
+| Avg Replicas (Prometheus) | `4.57` | `4.14` | `+10.4%` | **MEASURED** |
+| Pod-Hours | `0.5484` | `0.4968` | `+10.4%` | **ESTIMATED** |
+| Estimated Carbon [SYNTHETIC] | `1.65 gCO2` | `1.49 gCO2` | `+10.7%` | **SYNTHETIC** |
+| Estimated Cost [SIMULATED] | `$0.0274` | `$0.0248` | `+10.4%` | **SIMULATED** |
+
+![Evaluation Comparison Chart](images/comparison_chart.png)
+
+### Key Observations
+
+1. **Safety-First Urgent Scaling Verified**: During the spike test, carbon (`468–471 gCO2/kWh`) and simulated cost (`$0.072/hr`) were both elevated, yet `carbon-controller` immediately scaled `1 → 4 → 5` replicas via `URGENT_SCALE_UP` (overriding both cooldown and deferral). It used `+10.4%` more pod-hours than HPA, eliminating request failures (`0.00%` vs `0.18%`) and Pod restarts (`0` vs `2`) while delivering `+62.7%` higher server-side throughput.
+2. **Non-Urgent Deferral Verified Live**: In a follow-up moderate-load check (`72.9%` and `79.3%` normalized CPU — above `0.70` scale-up threshold, below `0.90` urgent threshold) with carbon at `466.7–467.7 gCO2/kWh` (`> 200`) and cost at `$0.0727–$0.0729/hr` (`> $0.06`), `carbon-controller` logged `action: "defer"` with `patched: false`.
+3. **Live Forecast Accuracy**: Over the 30-sample Prometheus window (`0.222–22.539 req/s`), `forecaster.py` (`method=ses`) achieved `MAE = 9.2654` and `RMSE = 9.5159` on holdout across the post-spike drop, and `mae_rolling = 4.2694`, `rmse_rolling = 5.2179` on the `/accuracy` sinusoidal benchmark.
 
 ---
 

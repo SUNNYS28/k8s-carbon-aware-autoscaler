@@ -47,9 +47,16 @@ CARBON_GRAMS_PER_KWH = 300.0  # SYNTHETIC fixture midpoint gCO2eq/kWh
 COST_PER_REPLICA_HOUR_SIMULATED = 0.05  # SIMULATED $/hr/replica
 
 
-def query_prometheus(promql: str, url: str = PROMETHEUS_URL) -> float | None:
-    """Query Prometheus instant query; return float or None."""
-    params = urllib.parse.urlencode({"query": promql})
+def query_prometheus(
+    promql: str,
+    url: str = PROMETHEUS_URL,
+    eval_time: float | None = None,
+) -> float | None:
+    """Query Prometheus instant query (optionally at a specific Unix timestamp); return float or None."""
+    query_params: dict[str, str | float] = {"query": promql}
+    if eval_time is not None:
+        query_params["time"] = eval_time
+    params = urllib.parse.urlencode(query_params)
     api_url = f"{url}/api/v1/query?{params}"
     try:
         req = urllib.request.Request(api_url, headers={"Accept": "application/json"})
@@ -63,40 +70,58 @@ def query_prometheus(promql: str, url: str = PROMETHEUS_URL) -> float | None:
     return None
 
 
-def gather_namespace_metrics(namespace: str, url: str, duration_hours: float = 1.0) -> dict:
+def gather_namespace_metrics(
+    namespace: str,
+    url: str,
+    duration_hours: float = 1.0,
+    eval_time: float | None = None,
+) -> dict:
     """Gather key metrics for a given namespace."""
     print(f"\nGathering metrics for namespace: {namespace}")
     metrics = {
         "namespace": namespace,
         "duration_hours": duration_hours,
-        "collected_at_utc": datetime.now(tz=UTC).isoformat(),
+        "collected_at_utc": datetime.fromtimestamp(eval_time, tz=UTC).isoformat()
+        if eval_time is not None
+        else datetime.now(tz=UTC).isoformat(),
     }
+
+    window_mins = max(1, int(round(duration_hours * 60)))
 
     # Request rate (avg req/s over the evaluation window)
     rps = query_prometheus(
-        f'avg_over_time(sum(rate(http_requests_total{{namespace="{namespace}"}}[1m]))[{int(duration_hours*60)}m:])',
+        f'avg_over_time(sum(rate(http_requests_total{{namespace="{namespace}"}}[1m]))[{window_mins}m:])',
         url=url,
+        eval_time=eval_time,
     )
     metrics["avg_request_rate_rps"] = round(rps, 3) if rps is not None else None
 
-    # p95 latency
+    # p95 latency over the evaluation window
     p95 = query_prometheus(
-        f'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{namespace="{namespace}"}}[5m])) by (le))',
+        f'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{namespace="{namespace}"}}[{window_mins}m])) by (le))',
         url=url,
+        eval_time=eval_time,
     )
     metrics["p95_latency_seconds"] = round(p95, 4) if p95 is not None else None
 
-    # Error rate
+    # Error rate (0.0 if Prometheus responded with request metrics and zero errors occurred)
     errors = query_prometheus(
-        f'sum(rate(http_errors_total{{namespace="{namespace}"}}[5m]))',
+        f'sum(rate(http_errors_total{{namespace="{namespace}"}}[{window_mins}m]))',
         url=url,
+        eval_time=eval_time,
     )
-    metrics["error_rate_rps"] = round(errors, 5) if errors is not None else None
+    if errors is not None:
+        metrics["error_rate_rps"] = round(errors, 5)
+    elif rps is not None:
+        metrics["error_rate_rps"] = 0.0
+    else:
+        metrics["error_rate_rps"] = None
 
     # Average replica count
     avg_replicas = query_prometheus(
-        f'avg_over_time(kube_deployment_spec_replicas{{deployment="sample-workload",namespace="{namespace}"}}[{int(duration_hours*60)}m:])',
+        f'avg_over_time(kube_deployment_spec_replicas{{deployment="sample-workload",namespace="{namespace}"}}[{window_mins}m:])',
         url=url,
+        eval_time=eval_time,
     )
     metrics["avg_replicas"] = round(avg_replicas, 2) if avg_replicas is not None else 1.0
 
@@ -122,7 +147,25 @@ def gather_namespace_metrics(namespace: str, url: str, duration_hours: float = 1
         f"= ${cost_usd:.5f} [SIMULATED — not real cloud pricing]"
     )
 
+    metrics["data_source"] = "PROMETHEUS_MEASURED" if rps is not None else "PROMETHEUS_NO_DATA"
     return metrics
+
+
+def gather_controller_decisions(url: str) -> dict[str, int]:
+    """Query Prometheus for cumulative controller decision counts by action."""
+    decisions: dict[str, int] = {}
+    for action in (
+        "scale_up",
+        "urgent_scale_up",
+        "scale_down",
+        "defer",
+        "cooldown",
+        "no_change",
+    ):
+        val = query_prometheus(f'sum(controller_decisions_total{{action="{action}"}})', url=url)
+        if val is not None:
+            decisions[action] = int(round(val))
+    return decisions
 
 
 def generate_synthetic_results() -> tuple[dict, dict]:
@@ -223,7 +266,7 @@ def generate_charts(custom: dict, baseline: dict, output_dir: Path) -> None:
         print("Install: pip install matplotlib")
 
 
-def print_summary(custom: dict, baseline: dict) -> None:
+def print_summary(custom: dict, baseline: dict, dry_run: bool = False) -> None:
     print("\n" + "=" * 70)
     print("EVALUATION SUMMARY")
     print("=" * 70)
@@ -255,8 +298,10 @@ def print_summary(custom: dict, baseline: dict) -> None:
     print("\n⚠️  IMPORTANT LABELS:")
     print("  [SYNTHETIC]: Carbon values computed from synthetic fixture data, not real grid data.")
     print("  [SIMULATED]: Cost values from simulated pricing curve, not real cloud pricing.")
-    print("  Replica and latency values: MEASURED from Prometheus (if available).")
-    print("  DRY_RUN: All values are synthetic examples, not from real cluster runs.")
+    if dry_run:
+        print("  DRY_RUN: All values are synthetic examples, not from real cluster runs.")
+    else:
+        print("  MEASURED: Replica, request rate, latency, and error values read from Prometheus.")
     print("=" * 70)
 
 
@@ -265,6 +310,10 @@ def main():
     parser.add_argument("--prometheus-url", default=PROMETHEUS_URL)
     parser.add_argument("--output-dir", default=str(OUTPUT_DIR))
     parser.add_argument("--duration-hours", type=float, default=1.0)
+    parser.add_argument("--custom-end-time", type=float, default=None,
+                        help="Unix timestamp for end of custom controller test window")
+    parser.add_argument("--baseline-end-time", type=float, default=None,
+                        help="Unix timestamp for end of HPA baseline test window")
     parser.add_argument("--dry-run", action="store_true",
                         help="Use synthetic example data (no Prometheus required)")
     args = parser.parse_args()
@@ -275,15 +324,29 @@ def main():
     if args.dry_run:
         print("DRY-RUN MODE: Using synthetic example data. Not from real cluster.")
         custom, baseline = generate_synthetic_results()
+        controller_decisions = {}
     else:
-        custom = gather_namespace_metrics("autoscaler", args.prometheus_url, args.duration_hours)
-        baseline = gather_namespace_metrics("autoscaler-baseline", args.prometheus_url, args.duration_hours)
+        custom = gather_namespace_metrics(
+            "autoscaler",
+            args.prometheus_url,
+            args.duration_hours,
+            eval_time=args.custom_end_time,
+        )
+        baseline = gather_namespace_metrics(
+            "autoscaler-baseline",
+            args.prometheus_url,
+            args.duration_hours,
+            eval_time=args.baseline_end_time,
+        )
+        controller_decisions = gather_controller_decisions(args.prometheus_url)
 
-    print_summary(custom, baseline)
+    print_summary(custom, baseline, dry_run=args.dry_run)
     write_csv([custom, baseline], out_dir / "evaluation_results.csv")
 
     # Write JSON for programmatic access
     combined = {"custom_controller": custom, "hpa_baseline": baseline}
+    if controller_decisions:
+        combined["controller_decisions"] = controller_decisions
     json_path = out_dir / "evaluation_results.json"
     with open(json_path, "w") as f:
         json.dump(combined, f, indent=2)

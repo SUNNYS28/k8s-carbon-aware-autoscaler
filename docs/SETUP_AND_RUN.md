@@ -124,7 +124,7 @@ kubectl logs -n autoscaler deployment/carbon-controller --tail=20
 ```bash
 source .venv/bin/activate
 python -m pytest tests/ -v
-# Expected: 60 passed, 6 warnings
+# Expected: 63 passed, 6 warnings
 ```
 
 ## Step 7: Run Linting
@@ -177,8 +177,8 @@ Results are saved to:
 ## Step 10: View Grafana Dashboard
 
 1. Open http://localhost:3000 in browser
-2. Login: admin / admin
-3. Navigate to Dashboards → Carbon-Aware Autoscaler
+2. Login: `admin` (default `admin`, or retrieve auto-generated password with `kubectl get secret -n monitoring monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d`)
+3. Navigate to Dashboards → Carbon-Aware Autoscaler — Comparison Dashboard
 
 The dashboard shows: replica counts, current vs forecast load, carbon intensity, simulated cost, and scaling decisions.
 
@@ -199,9 +199,9 @@ k3d cluster delete carbon-autoscaler
 | Problem | Fix |
 |---|---|
 | Images not found in cluster | Run build-and-deploy.sh again (builds and imports) |
-| Controller not scaling | Check RBAC: kubectl describe clusterrolebinding carbon-controller |
-| HPA shows <unknown> | Wait 2min; metrics-server needs time to collect |
-| Prometheus scrape failing | Check service monitor: kubectl get servicemonitor -n autoscaler |
+| Controller not scaling | Check RBAC: `kubectl describe rolebinding carbon-controller-binding -n autoscaler` |
+| HPA shows `<unknown>` | Wait 2min; metrics-server needs time to collect |
+| Prometheus scrape failing | Check service monitors: `kubectl get servicemonitor -n monitoring` |
 | Port already in use | Kill existing port-forward: lsof -ti:8000 | xargs kill |
 
 See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for more details.

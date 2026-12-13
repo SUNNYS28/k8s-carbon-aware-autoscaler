@@ -36,6 +36,8 @@ spec:
               value: "http://prometheus-operated.monitoring.svc.cluster.local:9090"
             - name: FORECAST_HORIZON_MINUTES
               value: "10"
+            - name: PROMETHEUS_METRIC_QUERY
+              value: 'sum(rate(http_requests_total{namespace="autoscaler"}[1m]))'
           resources:
             requests:
               cpu: "100m"

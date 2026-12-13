@@ -1,5 +1,4 @@
-
-`#!/usr/bin/env bash
+#!/usr/bin/env bash
 # scripts/setup-cluster.sh
 # ========================
 # Set up the local k3d cluster and install prerequisites.

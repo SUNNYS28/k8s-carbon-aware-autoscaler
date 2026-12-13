@@ -58,9 +58,9 @@ kubectl rollout restart deployment/sample-workload -n autoscaler
 
 ---
 
-### `imagePullPolicy: Never` but image not found
-**Cause**: The image is in Docker Desktop's local registry but not imported into k3d.
-**Fix**: Always run `k3d image import` after `docker build`.
+### `imagePullPolicy: Never` or `ErrImageNeverPull` (image not found / wrong arch)
+**Cause**: Either the image is in Docker Desktop's local registry and not imported into k3d, or the image was built for `linux/amd64` on an `arm64` Apple Silicon node (`no match for platform in manifest`).
+**Fix**: Always build for the host/node architecture (`bash scripts/build-and-deploy.sh` detects `uname -m` automatically) and run `k3d image import`.
 
 ---
 
@@ -73,7 +73,7 @@ kubectl logs -n autoscaler deployment/carbon-controller --previous
 
 # Common causes:
 # 1. RBAC error: forbidden: ...
-kubectl describe clusterrolebinding carbon-controller
+kubectl describe rolebinding carbon-controller-binding -n autoscaler
 
 # 2. Forecasting/carbon service not ready yet
 # Wait 60 seconds; the controller will retry
@@ -93,7 +93,7 @@ kubectl apply -f k8s-manifests/rbac.yaml
 kubectl get serviceaccount carbon-controller -n autoscaler
 
 # Verify the binding
-kubectl get clusterrolebinding carbon-controller -o yaml
+kubectl get rolebinding carbon-controller-binding -n autoscaler -o yaml
 ```
 
 ---
@@ -251,6 +251,12 @@ ERRO[0000] dial tcp [::1]:8000: connect: connection refused
 ```bash
 kubectl port-forward -n autoscaler svc/sample-workload 8000:8000
 ```
+
+---
+
+### `kubectl port-forward` drops under 40-VU k6 load
+**Cause**: `kubectl port-forward svc/...` pins traffic to a single backend Pod and can reset under high concurrency or Pod scaling.
+**Fix**: Run `grafana/k6` inside the cluster targeting `http://sample-workload.<namespace>.svc.cluster.local:8000` so Kubernetes `ClusterIP` load-balances across all scaled Pods.
 
 ---
 
