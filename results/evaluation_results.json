@@ -1,0 +1,30 @@
+{
+  "custom_controller": {
+    "namespace": "autoscaler (DRY-RUN / SYNTHETIC)",
+    "duration_hours": 1.0,
+    "avg_request_rate_rps": 25.3,
+    "p95_latency_seconds": 0.085,
+    "error_rate_rps": 0.002,
+    "avg_replicas": 2.1,
+    "pod_hours": 2.1,
+    "estimated_carbon_gco2_synthetic": 6.3,
+    "estimated_cost_usd_simulated": 0.105,
+    "carbon_calculation": "2.1 pod-hours \u00d7 10W \u00d7 300 gCO2/kWh / 1000 = 6.3 gCO2 [SYNTHETIC]",
+    "cost_calculation": "2.1 pod-hours \u00d7 $0.05/hr = $0.105 [SIMULATED]",
+    "data_source": "DRY_RUN_SYNTHETIC \u2014 not from real cluster execution"
+  },
+  "hpa_baseline": {
+    "namespace": "autoscaler-baseline/HPA (DRY-RUN / SYNTHETIC)",
+    "duration_hours": 1.0,
+    "avg_request_rate_rps": 25.1,
+    "p95_latency_seconds": 0.082,
+    "error_rate_rps": 0.003,
+    "avg_replicas": 2.4,
+    "pod_hours": 2.4,
+    "estimated_carbon_gco2_synthetic": 7.2,
+    "estimated_cost_usd_simulated": 0.12,
+    "carbon_calculation": "2.4 pod-hours \u00d7 10W \u00d7 300 gCO2/kWh / 1000 = 7.2 gCO2 [SYNTHETIC]",
+    "cost_calculation": "2.4 pod-hours \u00d7 $0.05/hr = $0.120 [SIMULATED]",
+    "data_source": "DRY_RUN_SYNTHETIC \u2014 not from real cluster execution"
+  }
+}

@@ -1,0 +1,101 @@
+# k8s-manifests/controller-deployment.yaml
+# Custom autoscaler controller deployment.
+# Uses the carbon-controller ServiceAccount (RBAC defined in rbac.yaml).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carbon-controller
+  namespace: autoscaler
+  labels:
+    app: carbon-controller
+    project: carbon-aware-autoscaler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: carbon-controller
+  template:
+    metadata:
+      labels:
+        app: carbon-controller
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: carbon-controller
+      containers:
+        - name: controller
+          image: carbon-controller:v1
+          imagePullPolicy: Never
+          ports:
+            - name: metrics
+              containerPort: 8080
+          env:
+            - name: CONTROLLER_TARGET_NAMESPACE
+              value: "autoscaler"
+            - name: CONTROLLER_TARGET_DEPLOYMENT
+              value: "sample-workload"
+            - name: CONTROLLER_MIN_REPLICAS
+              value: "1"
+            - name: CONTROLLER_MAX_REPLICAS
+              value: "5"
+            - name: CONTROLLER_SCALE_UP_THRESHOLD
+              value: "0.70"
+            - name: CONTROLLER_SCALE_DOWN_THRESHOLD
+              value: "0.30"
+            - name: CONTROLLER_URGENT_THRESHOLD
+              value: "0.90"
+            - name: CONTROLLER_COOLDOWN_SECONDS
+              value: "120"
+            - name: CONTROLLER_MAX_DEFERRAL_SECONDS
+              value: "300"
+            - name: CONTROLLER_CARBON_DEFER_THRESHOLD
+              value: "200"
+            - name: CONTROLLER_COST_DEFER_THRESHOLD
+              value: "0.08"
+            - name: CONTROLLER_LOOP_INTERVAL_SECONDS
+              value: "60"
+            - name: FORECASTING_SERVICE_URL
+              value: "http://forecasting-service.autoscaler.svc.cluster.local:8001"
+            - name: CARBON_COST_SERVICE_URL
+              value: "http://carbon-cost-service.autoscaler.svc.cluster.local:8002"
+            - name: PROMETHEUS_URL
+              value: "http://prometheus-operated.monitoring.svc.cluster.local:9090"
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carbon-controller-metrics
+  namespace: autoscaler
+  labels:
+    app: carbon-controller
+spec:
+  selector:
+    app: carbon-controller
+  ports:
+    - name: metrics
+      port: 8080
+      targetPort: 8080
+  type: ClusterIP

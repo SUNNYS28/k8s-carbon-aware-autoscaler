@@ -1,0 +1,145 @@
+# k8s-manifests/services-deployment.yaml
+# Deploys forecasting-service and carbon-cost-service to the autoscaler namespace.
+---
+# ── Forecasting Service ───────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forecasting-service
+  namespace: autoscaler
+  labels:
+    app: forecasting-service
+    project: carbon-aware-autoscaler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: forecasting-service
+  template:
+    metadata:
+      labels:
+        app: forecasting-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8001"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: forecasting-service
+          image: forecasting-service:v1
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8001
+          env:
+            - name: PROMETHEUS_URL
+              value: "http://prometheus-operated.monitoring.svc.cluster.local:9090"
+            - name: FORECAST_HORIZON_MINUTES
+              value: "10"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8001
+            initialDelaySeconds: 10
+            periodSeconds: 15
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forecasting-service
+  namespace: autoscaler
+  labels:
+    app: forecasting-service
+spec:
+  selector:
+    app: forecasting-service
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+  type: ClusterIP
+---
+# ── Carbon & Cost Signal Service ─────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carbon-cost-service
+  namespace: autoscaler
+  labels:
+    app: carbon-cost-service
+    project: carbon-aware-autoscaler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: carbon-cost-service
+  template:
+    metadata:
+      labels:
+        app: carbon-cost-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8002"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: carbon-cost-service
+          image: carbon-cost-service:v1
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8002
+          env:
+            - name: ELECTRICITY_MAPS_ZONE
+              value: "IN-NO"
+            # ELECTRICITY_MAPS_API_KEY is intentionally omitted here.
+            # Add it via a Kubernetes Secret if you have a real API key.
+            # Without it, the service uses the local fixture (offline mode).
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8002
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8002
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carbon-cost-service
+  namespace: autoscaler
+  labels:
+    app: carbon-cost-service
+spec:
+  selector:
+    app: carbon-cost-service
+  ports:
+    - name: http
+      port: 8002
+      targetPort: 8002
+  type: ClusterIP

@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+ENV/
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Test / lint
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Environment secrets — NEVER commit
+.env
+*.env
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Kubernetes
+kubeconfig
+*.kubeconfig
+
+# Generated results (large files)
+results/*.csv
+results/*.png
+results/*.html
+
+# Node / k6 build artifacts
+node_modules/
+
+# Docker
+.dockerignore
+
+# Logs
+*.log
+logs/

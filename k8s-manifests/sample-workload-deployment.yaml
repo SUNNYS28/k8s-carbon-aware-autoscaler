@@ -1,0 +1,81 @@
+# k8s-manifests/sample-workload-deployment.yaml
+# Sample workload deployment — deployed to BOTH autoscaler and autoscaler-baseline
+# namespaces (with identical spec for fair comparison).
+# Apply to each namespace with:
+#   kubectl apply -f sample-workload-deployment.yaml -n autoscaler
+#   kubectl apply -f sample-workload-deployment.yaml -n autoscaler-baseline
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample-workload
+  labels:
+    app: sample-workload
+    project: carbon-aware-autoscaler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sample-workload
+  template:
+    metadata:
+      labels:
+        app: sample-workload
+      annotations:
+        # Prometheus scraping annotations (used as fallback if ServiceMonitor not available)
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: sample-workload
+          image: sample-workload:v2
+          imagePullPolicy: Never   # Use locally imported image
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            - name: STRESS_DURATION_MS
+              value: "100"
+            - name: APP_VERSION
+              value: "2.0.0"
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample-workload
+  labels:
+    app: sample-workload
+    project: carbon-aware-autoscaler
+spec:
+  selector:
+    app: sample-workload
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+  type: ClusterIP

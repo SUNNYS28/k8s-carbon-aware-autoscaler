@@ -1,0 +1,98 @@
+# k8s-manifests/service-monitors.yaml
+# Prometheus ServiceMonitor resources for all project services.
+# Requires kube-prometheus-stack (already deployed in monitoring namespace).
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: sample-workload-autoscaler
+  namespace: monitoring
+  labels:
+    release: monitoring    # Must match kube-prometheus-stack label selector
+spec:
+  namespaceSelector:
+    matchNames:
+      - autoscaler
+  selector:
+    matchLabels:
+      app: sample-workload
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: sample-workload-baseline
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - autoscaler-baseline
+  selector:
+    matchLabels:
+      app: sample-workload
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: forecasting-service
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - autoscaler
+  selector:
+    matchLabels:
+      app: forecasting-service
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: carbon-cost-service
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - autoscaler
+  selector:
+    matchLabels:
+      app: carbon-cost-service
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: carbon-controller
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  namespaceSelector:
+    matchNames:
+      - autoscaler
+  selector:
+    matchLabels:
+      app: carbon-controller
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s

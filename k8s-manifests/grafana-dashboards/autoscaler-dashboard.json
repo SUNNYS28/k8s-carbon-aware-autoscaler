@@ -1,0 +1,280 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {"type": "grafana", "uid": "-- Grafana --"},
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Cost/Carbon-Aware Kubernetes Autoscaler — comparison dashboard. Shows workload metrics, forecast vs actual, scaling decisions, carbon intensity, and simulated cost.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0},
+      "id": 100,
+      "title": "🔴 Request Traffic — Custom Controller (autoscaler ns)",
+      "type": "row"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2},
+          "unit": "reqps"
+        }
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 1},
+      "id": 1,
+      "options": {"tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total{namespace=\"autoscaler\"}[1m]))",
+          "legendFormat": "Custom Controller — req/s"
+        },
+        {
+          "expr": "sum(rate(http_requests_total{namespace=\"autoscaler-baseline\"}[1m]))",
+          "legendFormat": "HPA Baseline — req/s"
+        }
+      ],
+      "title": "Request Rate Comparison (req/s)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2},
+          "unit": "s"
+        }
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 1},
+      "id": 2,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace=\"autoscaler\"}[1m])) by (le))",
+          "legendFormat": "Custom Controller — p95 latency"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace=\"autoscaler-baseline\"}[1m])) by (le))",
+          "legendFormat": "HPA Baseline — p95 latency"
+        }
+      ],
+      "title": "p95 Latency Comparison",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 9},
+      "id": 101,
+      "title": "📦 Replica Counts",
+      "type": "row"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2},
+          "unit": "short",
+          "decimals": 0
+        }
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 10},
+      "id": 3,
+      "targets": [
+        {
+          "expr": "kube_deployment_spec_replicas{deployment=\"sample-workload\", namespace=\"autoscaler\"}",
+          "legendFormat": "Custom Controller — desired replicas"
+        },
+        {
+          "expr": "kube_deployment_status_replicas_ready{deployment=\"sample-workload\", namespace=\"autoscaler\"}",
+          "legendFormat": "Custom Controller — ready replicas"
+        }
+      ],
+      "title": "Custom Controller Replicas",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2},
+          "unit": "short",
+          "decimals": 0
+        }
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 10},
+      "id": 4,
+      "targets": [
+        {
+          "expr": "kube_deployment_spec_replicas{deployment=\"sample-workload\", namespace=\"autoscaler-baseline\"}",
+          "legendFormat": "HPA Baseline — desired replicas"
+        },
+        {
+          "expr": "kube_deployment_status_replicas_ready{deployment=\"sample-workload\", namespace=\"autoscaler-baseline\"}",
+          "legendFormat": "HPA Baseline — ready replicas"
+        }
+      ],
+      "title": "HPA Baseline Replicas",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 18},
+      "id": 102,
+      "title": "🌱 Carbon & Cost Signals (⚠️ Cost = SIMULATED)",
+      "type": "row"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2},
+          "unit": "short",
+          "displayName": "gCO2eq/kWh"
+        }
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 19},
+      "id": 5,
+      "targets": [
+        {
+          "expr": "controller_carbon_intensity_gco2_kwh",
+          "legendFormat": "Carbon Intensity (gCO2eq/kWh)"
+        }
+      ],
+      "title": "Carbon Intensity (gCO2eq/kWh) — fixture or live",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2},
+          "unit": "currencyUSD",
+          "displayName": "$/hr/replica [SIMULATED]"
+        }
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 19},
+      "id": 6,
+      "targets": [
+        {
+          "expr": "controller_cost_usd_per_replica_hour",
+          "legendFormat": "Simulated Cost ($/hr/replica) [SIMULATED]"
+        }
+      ],
+      "title": "Simulated Cost per Replica-Hour ⚠️ SIMULATED",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 27},
+      "id": 103,
+      "title": "🔮 Forecast vs Observed Load",
+      "type": "row"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2},
+          "unit": "percentunit"
+        }
+      },
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 28},
+      "id": 7,
+      "targets": [
+        {
+          "expr": "controller_current_load",
+          "legendFormat": "Observed Load"
+        },
+        {
+          "expr": "controller_forecast_load",
+          "legendFormat": "Forecast Load"
+        }
+      ],
+      "title": "Forecast vs Observed Load (0–1 fraction of capacity)",
+      "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 36},
+      "id": 104,
+      "title": "⚖️ Controller Decisions",
+      "type": "row"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "palette-classic"},
+          "unit": "short"
+        }
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 37},
+      "id": 8,
+      "targets": [
+        {
+          "expr": "increase(controller_decisions_total[5m])",
+          "legendFormat": "{{action}}"
+        }
+      ],
+      "title": "Controller Decisions (last 5m)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "fieldConfig": {
+        "defaults": {"unit": "short", "color": {"mode": "palette-classic"}}
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 37},
+      "id": 9,
+      "targets": [
+        {
+          "expr": "sum(controller_decisions_total) by (action)",
+          "legendFormat": "{{action}}"
+        }
+      ],
+      "title": "Total Decisions by Action (all time)",
+      "type": "piechart"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 38,
+  "tags": ["carbon-aware", "autoscaler", "kubernetes"],
+  "templating": {
+    "list": [
+      {
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "name": "datasource",
+        "options": [],
+        "query": "prometheus",
+        "refresh": 1,
+        "type": "datasource"
+      }
+    ]
+  },
+  "time": {"from": "now-1h", "to": "now"},
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Carbon-Aware Autoscaler — Comparison Dashboard",
+  "uid": "carbon-autoscaler-v1",
+  "version": 1
+}

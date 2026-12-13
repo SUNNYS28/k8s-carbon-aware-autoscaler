@@ -1,0 +1,43 @@
+# pyproject.toml — Python project configuration
+# Ruff linting + pytest settings for the autoscaler project.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+exclude = [
+    ".venv",
+    "__pycache__",
+    ".git",
+    "*.egg-info",
+    "build",
+    "dist",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501",   # line length (handled by formatter)
+    "B008",   # function calls in default args (FastAPI pattern)
+    "UP007",  # Optional[X] vs X | None (compatibility)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]   # Allow assert in tests
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

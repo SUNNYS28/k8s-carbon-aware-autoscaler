@@ -1,0 +1,112 @@
+# k8s-manifests/hpa-baseline.yaml
+# HPA baseline deployment — deployed to autoscaler-baseline namespace.
+# Uses CPU-based HPA as the comparison baseline.
+# DO NOT attach this to the autoscaler namespace (controller conflict).
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample-workload
+  namespace: autoscaler-baseline
+  labels:
+    app: sample-workload
+    project: carbon-aware-autoscaler
+    role: hpa-baseline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sample-workload
+  template:
+    metadata:
+      labels:
+        app: sample-workload
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: sample-workload
+          image: sample-workload:v2
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: STRESS_DURATION_MS
+              value: "100"
+            - name: APP_VERSION
+              value: "2.0.0"
+          resources:
+            requests:
+              cpu: "100m"         # HPA needs resource requests to compute utilization
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample-workload
+  namespace: autoscaler-baseline
+  labels:
+    app: sample-workload
+spec:
+  selector:
+    app: sample-workload
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+  type: ClusterIP
+---
+# Horizontal Pod Autoscaler — CPU-based baseline
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: sample-workload-hpa
+  namespace: autoscaler-baseline
+  labels:
+    project: carbon-aware-autoscaler
+    role: hpa-baseline
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: sample-workload
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70   # Scale up when CPU > 70% of request (100m)
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 120
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

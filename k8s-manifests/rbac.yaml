@@ -1,0 +1,49 @@
+# k8s-manifests/rbac.yaml
+# RBAC for the custom controller.
+# Least-privilege: only get/list/watch/patch on deployments and scales.
+# The controller does NOT need cluster-wide access.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: carbon-controller
+  namespace: autoscaler
+  labels:
+    project: carbon-aware-autoscaler
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: carbon-controller-role
+  namespace: autoscaler
+  labels:
+    project: carbon-aware-autoscaler
+rules:
+  # Read deployments (to observe current replica count)
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  # Patch deployment scale (to change replica count)
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch", "update"]
+  # Read pods (for pod-level metrics/load estimation)
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: carbon-controller-binding
+  namespace: autoscaler
+  labels:
+    project: carbon-aware-autoscaler
+subjects:
+  - kind: ServiceAccount
+    name: carbon-controller
+    namespace: autoscaler
+roleRef:
+  kind: Role
+  name: carbon-controller-role
+  apiGroup: rbac.authorization.k8s.io
