@@ -1,0 +1,41 @@
+{
+  "custom_controller": {
+    "namespace": "autoscaler",
+    "duration_hours": 0.0333,
+    "collected_at_utc": "2026-12-13T09:06:49+00:00",
+    "avg_request_rate_rps": 4.894,
+    "p95_latency_seconds": 1.9711,
+    "error_rate_rps": 0.0,
+    "avg_replicas": 3.0,
+    "pod_hours": 0.0999,
+    "carbon_rate_gco2_kwh_used": 457.0,
+    "estimated_carbon_gco2_synthetic": 0.46,
+    "carbon_calculation": "0.0999 pod-hours \u00d7 10.0W/replica \u00d7 457.0 gCO2/kWh / 1000 = 0.46 gCO2 [SYNTHETIC FIXTURE \u2014 not real grid data]",
+    "cost_rate_usd_hr_used": 0.07442,
+    "estimated_cost_usd_simulated": 0.00743,
+    "cost_calculation": "0.0999 pod-hours \u00d7 $0.07442/hr/replica = $0.00743 [SIMULATED \u2014 not real cloud pricing]",
+    "data_source": "PROMETHEUS_MEASURED"
+  },
+  "hpa_baseline": {
+    "namespace": "autoscaler-baseline",
+    "duration_hours": 0.0333,
+    "collected_at_utc": "2026-12-13T09:02:21+00:00",
+    "avg_request_rate_rps": 9.306,
+    "p95_latency_seconds": 2.014,
+    "error_rate_rps": 0.0,
+    "avg_replicas": 2.0,
+    "pod_hours": 0.0666,
+    "carbon_rate_gco2_kwh_used": 457.0,
+    "estimated_carbon_gco2_synthetic": 0.3,
+    "carbon_calculation": "0.0666 pod-hours \u00d7 10.0W/replica \u00d7 457.0 gCO2/kWh / 1000 = 0.30 gCO2 [SYNTHETIC FIXTURE \u2014 not real grid data]",
+    "cost_rate_usd_hr_used": 0.07442,
+    "estimated_cost_usd_simulated": 0.00496,
+    "cost_calculation": "0.0666 pod-hours \u00d7 $0.07442/hr/replica = $0.00496 [SIMULATED \u2014 not real cloud pricing]",
+    "data_source": "PROMETHEUS_MEASURED"
+  },
+  "controller_decisions": {
+    "urgent_scale_up": 2,
+    "cooldown": 1,
+    "no_change": 5
+  }
+}

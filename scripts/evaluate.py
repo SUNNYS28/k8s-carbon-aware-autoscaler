@@ -75,6 +75,8 @@ def gather_namespace_metrics(
     url: str,
     duration_hours: float = 1.0,
     eval_time: float | None = None,
+    carbon_gco2_kwh: float = CARBON_GRAMS_PER_KWH,
+    cost_usd_per_hr: float = COST_PER_REPLICA_HOUR_SIMULATED,
 ) -> dict:
     """Gather key metrics for a given namespace."""
     print(f"\nGathering metrics for namespace: {namespace}")
@@ -87,18 +89,19 @@ def gather_namespace_metrics(
     }
 
     window_mins = max(1, int(round(duration_hours * 60)))
+    app_filter = f'namespace="{namespace}",endpoint!~"/metrics|/health|/ready"'
 
-    # Request rate (avg req/s over the evaluation window)
+    # Request rate (avg req/s of actual workload endpoints over the evaluation window)
     rps = query_prometheus(
-        f'avg_over_time(sum(rate(http_requests_total{{namespace="{namespace}"}}[1m]))[{window_mins}m:])',
+        f'avg_over_time(sum(rate(http_requests_total{{{app_filter}}}[1m]))[{window_mins}m:])',
         url=url,
         eval_time=eval_time,
     )
     metrics["avg_request_rate_rps"] = round(rps, 3) if rps is not None else None
 
-    # p95 latency over the evaluation window
+    # p95 latency of workload endpoints over the evaluation window
     p95 = query_prometheus(
-        f'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{namespace="{namespace}"}}[{window_mins}m])) by (le))',
+        f'histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{{app_filter}}}[{window_mins}m])) by (le))',
         url=url,
         eval_time=eval_time,
     )
@@ -106,7 +109,7 @@ def gather_namespace_metrics(
 
     # Error rate (0.0 if Prometheus responded with request metrics and zero errors occurred)
     errors = query_prometheus(
-        f'sum(rate(http_errors_total{{namespace="{namespace}"}}[{window_mins}m]))',
+        f'sum(rate(http_errors_total{{{app_filter}}}[{window_mins}m]))',
         url=url,
         eval_time=eval_time,
     )
@@ -131,19 +134,21 @@ def gather_namespace_metrics(
 
     # Estimated carbon [SYNTHETIC ESTIMATE]
     kwh = pod_hours * WATTS_PER_REPLICA / 1000.0
-    carbon_g = kwh * CARBON_GRAMS_PER_KWH
+    carbon_g = kwh * carbon_gco2_kwh
+    metrics["carbon_rate_gco2_kwh_used"] = round(carbon_gco2_kwh, 2)
     metrics["estimated_carbon_gco2_synthetic"] = round(carbon_g, 2)
     metrics["carbon_calculation"] = (
-        f"{pod_hours:.2f} pod-hours × {WATTS_PER_REPLICA}W/replica × "
-        f"{CARBON_GRAMS_PER_KWH} gCO2/kWh / 1000 = {carbon_g:.2f} gCO2 "
+        f"{pod_hours:.4f} pod-hours × {WATTS_PER_REPLICA}W/replica × "
+        f"{carbon_gco2_kwh:.1f} gCO2/kWh / 1000 = {carbon_g:.2f} gCO2 "
         f"[SYNTHETIC FIXTURE — not real grid data]"
     )
 
     # Estimated cost [SIMULATED]
-    cost_usd = pod_hours * COST_PER_REPLICA_HOUR_SIMULATED
+    cost_usd = pod_hours * cost_usd_per_hr
+    metrics["cost_rate_usd_hr_used"] = round(cost_usd_per_hr, 5)
     metrics["estimated_cost_usd_simulated"] = round(cost_usd, 5)
     metrics["cost_calculation"] = (
-        f"{pod_hours:.2f} pod-hours × ${COST_PER_REPLICA_HOUR_SIMULATED:.4f}/hr/replica "
+        f"{pod_hours:.4f} pod-hours × ${cost_usd_per_hr:.5f}/hr/replica "
         f"= ${cost_usd:.5f} [SIMULATED — not real cloud pricing]"
     )
 
@@ -215,7 +220,12 @@ def write_csv(results: list[dict], path: Path) -> None:
     print(f"CSV written: {path}")
 
 
-def generate_charts(custom: dict, baseline: dict, output_dir: Path) -> None:
+def generate_charts(
+    custom: dict,
+    baseline: dict,
+    output_dir: Path,
+    chart_name: str = "comparison_chart.png",
+) -> None:
     """Generate comparison charts using matplotlib."""
     try:
         import matplotlib
@@ -256,7 +266,7 @@ def generate_charts(custom: dict, baseline: dict, output_dir: Path) -> None:
                 )
 
         plt.tight_layout()
-        chart_path = output_dir / "comparison_chart.png"
+        chart_path = output_dir / chart_name
         plt.savefig(chart_path, dpi=120, bbox_inches="tight")
         plt.close()
         print(f"Chart saved: {chart_path}")
@@ -314,6 +324,10 @@ def main():
                         help="Unix timestamp for end of custom controller test window")
     parser.add_argument("--baseline-end-time", type=float, default=None,
                         help="Unix timestamp for end of HPA baseline test window")
+    parser.add_argument("--prefix", default="evaluation_results",
+                        help="Output filename prefix for CSV/JSON")
+    parser.add_argument("--chart-name", default="comparison_chart.png",
+                        help="Output PNG filename")
     parser.add_argument("--dry-run", action="store_true",
                         help="Use synthetic example data (no Prometheus required)")
     args = parser.parse_args()
@@ -326,33 +340,51 @@ def main():
         custom, baseline = generate_synthetic_results()
         controller_decisions = {}
     else:
+        window_mins = max(1, int(round(args.duration_hours * 60)))
+        live_carbon = query_prometheus(
+            f"avg_over_time(controller_carbon_intensity_gco2_kwh[{window_mins}m])",
+            url=args.prometheus_url,
+            eval_time=args.custom_end_time,
+        )
+        live_cost = query_prometheus(
+            f"avg_over_time(controller_cost_usd_per_replica_hour[{window_mins}m])",
+            url=args.prometheus_url,
+            eval_time=args.custom_end_time,
+        )
+        carbon_rate = live_carbon if live_carbon is not None else CARBON_GRAMS_PER_KWH
+        cost_rate = live_cost if live_cost is not None else COST_PER_REPLICA_HOUR_SIMULATED
+
         custom = gather_namespace_metrics(
             "autoscaler",
             args.prometheus_url,
             args.duration_hours,
             eval_time=args.custom_end_time,
+            carbon_gco2_kwh=carbon_rate,
+            cost_usd_per_hr=cost_rate,
         )
         baseline = gather_namespace_metrics(
             "autoscaler-baseline",
             args.prometheus_url,
             args.duration_hours,
             eval_time=args.baseline_end_time,
+            carbon_gco2_kwh=carbon_rate,
+            cost_usd_per_hr=cost_rate,
         )
         controller_decisions = gather_controller_decisions(args.prometheus_url)
 
     print_summary(custom, baseline, dry_run=args.dry_run)
-    write_csv([custom, baseline], out_dir / "evaluation_results.csv")
+    write_csv([custom, baseline], out_dir / f"{args.prefix}.csv")
 
     # Write JSON for programmatic access
     combined = {"custom_controller": custom, "hpa_baseline": baseline}
     if controller_decisions:
         combined["controller_decisions"] = controller_decisions
-    json_path = out_dir / "evaluation_results.json"
+    json_path = out_dir / f"{args.prefix}.json"
     with open(json_path, "w") as f:
         json.dump(combined, f, indent=2)
     print(f"JSON written: {json_path}")
 
-    generate_charts(custom, baseline, out_dir)
+    generate_charts(custom, baseline, out_dir, chart_name=args.chart_name)
     print(f"\nAll results in: {out_dir.resolve()}")
 
 

@@ -2,19 +2,17 @@
 
 ## Test Strategy
 
-This project uses three levels of testing:
+This project uses three levels of verification:
 
 | Level | Tool | What is tested | Can run offline? |
 |---|---|---|---|
-| Unit tests | pytest | Policy logic, forecasting, signal providers | Yes |
-| Integration checks | curl / pytest | API endpoints respond correctly | Needs cluster |
-| Load tests + eval | k6 + evaluate.py | End-to-end scaling comparison | Needs cluster + load |
+| Unit tests | `pytest` | Policy logic, forecast normalization, SES forecaster, signal providers | Yes |
+| Integration checks | `curl` / Kubernetes API | Pod health, `/predict`, `/signals`, Prometheus targets, Grafana dashboard | Needs cluster |
+| Load tests & evaluation | `k6` + `scripts/evaluate.py` | End-to-end scaling comparison against baseline HPA | Needs cluster |
 
 ---
 
-## Unit Tests
-
-**Location**: `tests/`
+## Unit Tests (`tests/`)
 
 **Run**:
 ```bash
@@ -22,244 +20,107 @@ source .venv/bin/activate
 python -m pytest tests/ -v
 ```
 
-**Expected**: 63 passed, 6 warnings (statsmodels divide-by-zero on constant series edge case — benign)
+**Verified result**: `63 passed, 6 warnings` (`statsmodels` `divide by zero` RuntimeWarning on constant-series edge case — caught safely by fallback).
 
-### test_controller_forecast.py (3 tests)
-
-Tests controller forecast parsing and normalization (`controller/main.py`):
-- Normalizes Prometheus RPS predictions into capacity fractions using `current_replicas * REPLICA_CAPACITY_RPS`
-- Ignores `synthetic_fallback` forecast responses so the controller falls back cleanly to observed load
-- Clamps negative predictions to `0.0`
-
-### test_policy.py (28 tests)
-
-Tests the scaling policy (`controller/policy.py`) in isolation. Covers:
-
-| Test class | What it verifies |
-|---|---|
-| `TestUrgentScaleUp` | Urgent scaling always fires; overrides cooldown; not blocked by high carbon/cost |
-| `TestNormalScaleUp` | Scale-up fires when load > threshold and no defer conditions |
-| `TestDeferral` | Deferral when both signals high; expiry after max_deferral_seconds |
-| `TestCooldown` | No action during cooldown window; urgency overrides cooldown |
-| `TestScaleDown` | Scale-down when both current and forecast are low |
-| `TestForecastFallback` | Correct behavior when forecast is None |
-| `TestReplicaBounds` | Never exceeds max_replicas or drops below min_replicas |
-| `TestNoChange` | Stays stable in normal operating band |
-| `TestDecisionAttributes` | Decision always has a reason string |
-
-### test_forecaster.py (20 tests)
-
-Tests the forecasting logic (`forecasting-service/forecaster.py`). Covers:
-
-| Test class | What it verifies |
-|---|---|
-| `TestForecastBasic` | Empty → zero fallback; short → mean fallback; long → SES; non-negative output |
-| `TestHorizonSteps` | 1-step vs multi-step horizon; CI grows with horizon |
-| `TestEvaluation` | MAE/RMSE computed when evaluate=True; absent when False |
-| `TestComputeAccuracy` | Perfect predictions → 0 error; constant error; RMSE >= MAE |
-| `TestMinHistoryPoints` | Boundary at exactly MIN_HISTORY_POINTS |
-
-### test_carbon_cost.py (16 tests)
-
-Tests carbon and cost providers. Covers:
-
-| Test class | What it verifies |
-|---|---|
-| `TestCarbonProvider` | Fixture works without API key; realistic range; 24h profile structure; source label |
-| `TestCostProvider` | Positive value; simulated source label; varies by hour; 24h profile |
+- `tests/test_policy.py` (24 tests): Urgent scaling, cooldown override, carbon+cost deferral, deferral expiry, conservative scale-down, forecast `None` fallback, replica bounds.
+- `tests/test_controller_forecast.py` (3 tests): `parse_forecast_response()` RPS normalization by capacity, ignoring `synthetic_fallback`, negative clamping.
+- `tests/test_forecaster.py` (20 tests): SES forecasting, mean/zero fallbacks, multi-step CI width, `compute_accuracy()` MAE/RMSE.
+- `tests/test_carbon_cost.py` (16 tests): Deterministic 24h carbon fixture, simulated cost curve range/variation, explicit `FIXTURE`/`SIMULATED` labels.
 
 ---
 
-## Integration Checks
+## Load Test Scripts (`load-tests/`)
 
-After deploying (`bash scripts/build-and-deploy.sh`), verify services manually:
-
-```bash
-# 1. Sample workload
-curl http://localhost:8000/health | python3 -m json.tool
-curl http://localhost:8000/metrics | grep http_requests_total
-
-# 2. Forecasting service
-curl -X POST http://localhost:8010/predict \
-  -H "Content-Type: application/json" \
-  -d '{"observations":[10,12,11,14,16,18,20,22,21,19],"horizon_steps":1}' \
-  | python3 -m json.tool
-
-# 3. Carbon/cost service
-curl http://localhost:8020/signals | python3 -m json.tool
-curl http://localhost:8020/carbon/profile | python3 -m json.tool
-
-# 4. Controller metrics
-kubectl port-forward -n autoscaler svc/carbon-controller-metrics 8090:8080
-curl http://localhost:8090/metrics | grep controller_
-```
-
----
-
-## Load Test Design
-
-**Tool**: k6 (JavaScript)
-
-**Scripts**:
-
-| Script | Duration | VU Pattern | Purpose |
+| Script | Mode | Pattern | Purpose |
 |---|---|---|---|
-| `load-tests/steady-load.js` | 2 minutes (default) | Constant 10 VUs | Baseline steady load comparison |
-| `load-tests/spike-load.js` | 7 minutes | 0 → 5 → 40 → 5 → 0 VUs | Test urgent scaling under traffic spikes |
-| `load-tests/daily-cycle.js` | 5 minutes | 4 → 15 → 12 → 28 → 6 → 0 VUs | Compressed daily ramp/plateau/peak/cool-down |
+| `load-tests/spike-arrival-rate.js` | **Open-loop** (`ramping-arrival-rate`) | `1 → 14 → 1 req/s` (`6.5 min`, `STRESS_MS=100`) | **Primary equivalent-traffic comparison** |
+| `load-tests/steady-load.js` | Closed-loop (`10` VUs) | Constant 10 VUs (`2 min`, `STRESS_MS=100`) | Steady saturation comparison |
+| `load-tests/daily-cycle.js` | Closed-loop (`0–28` VUs) | `4 → 15 → 12 → 28 → 6 → 0` VUs (`5 min`, `STRESS_MS=120`) | Ramp, plateau, evening peak, cool-down |
+| `load-tests/spike-load.js` | Closed-loop (`0–40` VUs) | `0 → 5 → 40 → 5 → 0` VUs (`7 min`, `STRESS_MS=200`) | Saturation burst & urgent scaling stress test |
 
-**Run**:
-```bash
-# Requires: kubectl port-forward -n autoscaler svc/sample-workload 8000:8000
+### Methodology Audit: Why Open-Loop Arrival Rate Matters
 
-k6 run load-tests/steady-load.js
-k6 run load-tests/spike-load.js
-```
-
-For a fair comparison:
-1. Run steady-load.js against `autoscaler-baseline` (HPA namespace, port 8001)
-2. Run same script against `autoscaler` (custom controller namespace, port 8000)
-3. Record metrics from both with `python scripts/evaluate.py`
+1. **Closed-loop VU back-pressure**: In closed-loop `k6` VU tests (`spike-load.js`, `daily-cycle.js`), each VU waits for the previous response before sleeping. When one strategy has higher latency or pod restarts, the client sends *fewer* total requests (e.g., in archived `spike-v1`, HPA received `3,786` requests while Custom received `5,241`).
+2. **Equivalent offered traffic (`spike-arrival-rate.js`)**: Switching to `ramping-arrival-rate` decouples request arrival rate from response latency so **both** HPA and Custom Controller receive the exact same offered request schedule (`2,729` vs `2,721` requests, `0.00%` failed).
+3. **Probe parity**: `k8s-manifests/hpa-baseline.yaml` originally omitted `timeoutSeconds` on liveness/readiness probes (defaulting to `1s`), whereas `sample-workload-deployment.yaml` used `5s`/`3s`. Aligning both deployments eliminated spurious liveness restarts under load.
+4. **Application-only PromQL filtering**: `scripts/evaluate.py` filters `endpoint!~"/metrics|/health|/ready"` so Prometheus scrape and kubelet probe traffic (`< 5 ms`) does not dilute application `p95` latency or inflate RPS.
 
 ---
 
-## Evaluation Metrics
+## Data Classification & Estimation Formulas
 
-### Measured (from Prometheus)
-- **avg_request_rate_rps**: Average requests/second during test window
-- **p95_latency_seconds**: 95th-percentile response time
-- **error_rate_rps**: Error rate (5xx or network errors per second)
-- **avg_replicas**: Average number of running replicas during test
+| Category | Metrics | Source / Formula |
+|---|---|---|
+| **MEASURED** | Request rate (`req/s`), `p95` latency (`s`), error rate, replica counts, controller decisions | Queried directly from Prometheus (`/api/v1/query`) and `k6` summaries |
+| **ESTIMATED** | `pod_hours` | `avg_replicas × duration_hours` |
+| **FIXTURE / SYNTHETIC** | Carbon intensity (`gCO2eq/kWh`) & `estimated_carbon_gco2_synthetic` | Deterministic 24h fixture (`280–480`, mean `381.25 gCO2eq/kWh`) × `pod_hours × 10 W / 1000` |
+| **SIMULATED** | Compute cost (`$/hr/replica`) & `estimated_cost_usd_simulated` | Sinusoidal UTC curve (`$0.03–$0.08/hr`, mean `$0.055/hr`) × `pod_hours` |
 
-### Estimated (calculated from measured + formula)
-- **pod_hours**: avg_replicas × duration_hours
-- **estimated_carbon_gco2_synthetic**: pod_hours × 10W × 300 gCO2/kWh / 1000
-  - SYNTHETIC: uses fixture midpoint (300 gCO2/kWh), not real grid data
-- **estimated_cost_usd_simulated**: pod_hours × $0.05/hr/replica
-  - SIMULATED: not real cloud pricing
-
-### Formulas
-
-```
-pod_hours = avg_replicas × duration_hours
-
-carbon_gco2 = pod_hours × watts_per_replica × carbon_gco2_kwh / 1000
-  where watts_per_replica = 10W (assumed; configure with WATTS_PER_REPLICA)
-  and carbon_gco2_kwh = 300 gCO2eq/kWh (fixture midpoint; SYNTHETIC)
-
-cost_usd = pod_hours × cost_per_replica_hour
-  where cost_per_replica_hour = $0.05/hr (simulated; SIMULATED)
-```
+**Assumptions & Limitations**:
+- Fixed `10 W` power per replica (`WATTS_PER_REPLICA`); ignores host idle power and non-linear CPU power draw.
+- Carbon fixture is synthetic (unless `ELECTRICITY_MAPS_API_KEY` is configured).
+- Cost curve is simulated (no real cloud billing).
 
 ---
 
-## Running the Evaluation Script
+## Final Verified Evaluation Results (2026-12-13)
 
-```bash
-source .venv/bin/activate
+### Suite 1 (Headline): Open-Loop Spike (`load-tests/spike-arrival-rate.js`)
+Equivalent offered load (`1 → 14 → 1 req/s`, `6.5 min`, `results/evaluation_results.*`):
 
-# Real evaluation (needs Prometheus port-forwarded on 9090)
-python scripts/evaluate.py \
-  --prometheus-url http://localhost:9090 \
-  --duration-hours 0.5
-
-# Dry-run (generates labeled synthetic examples, no cluster needed)
-python scripts/evaluate.py --dry-run
-
-# Custom output directory
-python scripts/evaluate.py --dry-run --output-dir my-results/
-```
-
-Output files:
-- `results/evaluation_results.csv` — side-by-side comparison table
-- `results/evaluation_results.json` — full JSON with formulas
-- `results/comparison_chart.png` — bar chart with labeled synthetic/simulated markers
-
----
-
-## Interpreting Results
-
-**What is a good outcome?**
-
-The custom controller should show **comparable latency and error rate** to the HPA baseline (equal or better performance) with **fewer average replicas** during periods of high carbon/cost signals.
-
-**What is NOT a good outcome?**
-
-- Lower replicas + significantly higher latency = trading user experience for carbon savings (unacceptable)
-- Lower replicas + higher error rate = the safety mechanism failed (unacceptable)
-
-**Important caveats**:
-1. All cost/carbon "savings" are ESTIMATED from SYNTHETIC/SIMULATED inputs, not from real energy bills or real grid data.
-2. The workload is trivial (FastAPI + optional CPU stress). Real savings in production would differ.
-3. The 60-second loop interval means the controller is less reactive than the HPA's ~15-second check.
-4. A dry-run comparison chart shows synthetic example values — these are illustrative, not actual results.
-
----
-
-## Measured Evaluation Results (2026-12-13)
-
-Sequential 7-minute identical `spike-load.js` runs executed in-cluster (`grafana/k6:latest` v2.4.0) against `autoscaler-baseline` (HPA) and `autoscaler` (custom controller), measured via Prometheus and `scripts/evaluate.py`:
-
-| Metric | Custom Controller (`autoscaler`) | HPA Baseline (`autoscaler-baseline`) | Diff | Data Label |
+| Metric | Custom (`autoscaler`) | HPA (`autoscaler-baseline`) | Diff | Data Type |
 |---|---:|---:|---:|---|
-| Avg Request Rate (Prometheus) | `13.0270 req/s` | `8.0060 req/s` | `+62.7%` | **MEASURED** |
-| p95 Latency (Prometheus) | `2.2930 s` | `2.3318 s` | `-1.7%` | **MEASURED** |
-| Error Rate (Prometheus) | `0.0000 req/s` | `0.0000 req/s` | `N/A` | **MEASURED** |
-| k6 Client Throughput | `12.47 req/s` (5,241 reqs) | `9.01 req/s` (3,786 reqs) | `+38.4%` | **MEASURED** |
-| k6 Client p95 Latency | `2.41 s` (max `3.14 s`) | `4.95 s` (max `11.87 s`) | `-51.3%` | **MEASURED** |
-| k6 Failed Requests | `0.00%` (0/5,241) | `0.18%` (7/3,786) | — | **MEASURED** |
-| Workload Pod Restarts | `0` | `2` per Pod | — | **MEASURED** |
-| Avg Replicas (Prometheus) | `4.57` | `4.14` | `+10.4%` | **MEASURED** |
-| Pod-Hours | `0.5484` | `0.4968` | `+10.4%` | **ESTIMATED** |
-| Estimated Carbon [SYNTHETIC] | `1.65 gCO2` | `1.49 gCO2` | `+10.7%` | **SYNTHETIC** |
-| Estimated Cost [SIMULATED] | `$0.0274` | `$0.0248` | `+10.4%` | **SIMULATED** |
+| Completed Requests (k6) | `2,721` (`6.98/s`) | `2,729` (`6.99/s`) | `-0.3%` | **MEASURED** |
+| Avg Request Rate (Prometheus) | `8.085 req/s` | `8.228 req/s` | `-1.7%` | **MEASURED** |
+| p95 Latency (Prometheus / k6) | `0.9637 s` / `2.19 s` | `0.2452 s` / `0.382 s` | `+293%` | **MEASURED** |
+| Error Rate | `0.00%` (`0.0000 req/s`) | `0.00%` (`0.0000 req/s`) | — | **MEASURED** |
+| Avg Replicas (Prometheus) | `4.00` | `4.33` | `-7.6%` | **MEASURED** |
+| Pod-Hours | `0.4332` | `0.4689` | `-7.6%` | **ESTIMATED** |
+| Carbon (`427.56 gCO2/kWh`, `10W`) | `1.85 gCO2` | `2.00 gCO2` | `-7.5%` | **SYNTHETIC / ESTIMATED** |
+| Cost (`$0.07680/hr/replica`) | `$0.03327` | `$0.03602` | `-7.6%` | **SIMULATED / ESTIMATED** |
 
-![Evaluation Comparison Chart](images/comparison_chart.png)
+Controller decision counts recorded in Prometheus during this run: `defer: 1`, `urgent_scale_up: 2`, `cooldown: 1`, `no_change: 12`.
 
-### Key Observations
+![Open-Loop Spike Comparison Chart](images/comparison_chart.png)
 
-1. **Safety-First Urgent Scaling Verified**: During the spike test, carbon (`468–471 gCO2/kWh`) and simulated cost (`$0.072/hr`) were both elevated, yet `carbon-controller` immediately scaled `1 → 4 → 5` replicas via `URGENT_SCALE_UP` (overriding both cooldown and deferral). It used `+10.4%` more pod-hours than HPA, eliminating request failures (`0.00%` vs `0.18%`) and Pod restarts (`0` vs `2`) while delivering `+62.7%` higher server-side throughput.
-2. **Non-Urgent Deferral Verified Live**: In a follow-up moderate-load check (`72.9%` and `79.3%` normalized CPU — above `0.70` scale-up threshold, below `0.90` urgent threshold) with carbon at `466.7–467.7 gCO2/kWh` (`> 200`) and cost at `$0.0727–$0.0729/hr` (`> $0.06`), `carbon-controller` logged `action: "defer"` with `patched: false`.
-3. **Live Forecast Accuracy**: Over the 30-sample Prometheus window (`0.222–22.539 req/s`), `forecaster.py` (`method=ses`) achieved `MAE = 9.2654` and `RMSE = 9.5159` on holdout across the post-spike drop, and `mae_rolling = 4.2694`, `rmse_rolling = 5.2179` on the `/accuracy` sinusoidal benchmark.
+### Suite 2: Steady Load (`load-tests/steady-load.js`)
+Closed-loop `10` VUs for `120s` (`results/steady_results.*`):
+
+| Metric | Custom (`autoscaler`) | HPA (`autoscaler-baseline`) | Source |
+|---|---:|---:|---|
+| k6 Completed Reqs / Rate | `1,464` (`12.15/s`, `0%` err) | `1,564` (`12.88/s`, `0%` err) | **MEASURED** |
+| k6 Stress p95 / Overall p95 | `1.31 s` / `1.22 s` | `1.10 s` / `1.08 s` | **MEASURED** |
+| Prometheus Avg Replicas / Pod-Hrs | `3.00` / `0.0999` | `2.00` / `0.0666` | **MEASURED / ESTIMATED** |
+| Carbon (`457.0 gCO2/kWh`) | `0.46 gCO2` | `0.30 gCO2` | **SYNTHETIC / ESTIMATED** |
+| Cost (`$0.07442/hr`) | `$0.00743` | `$0.00496` | **SIMULATED / ESTIMATED** |
+
+*(Note: over a short 2-minute window, Prometheus's 1m `rate()` ramp-up underestimated custom namespace avg RPS at `4.894` vs `k6`'s actual `12.15 req/s`.)*
+
+![Steady Load Comparison Chart](images/steady_chart.png)
+
+### Suite 3: Daily Cycle (`load-tests/daily-cycle.js`)
+Closed-loop `4 → 15 → 12 → 28 → 6 → 0` VUs over `300s` (`results/daily_cycle_results.*`):
+
+| Metric | Custom (`autoscaler`) | HPA (`autoscaler-baseline`) | Diff | Source |
+|---|---:|---:|---:|---|
+| k6 Completed Reqs / Rate | `3,549` (`11.82/s`, `0%` err) | `2,980` (`9.93/s`, `0%` err) | `+19.1%` | **MEASURED** |
+| Prometheus Avg RPS | `12.416 req/s` | `10.545 req/s` | `+17.7%` | **MEASURED** |
+| Prometheus p95 / k6 p95 | `2.0292 s` / `1.39 s` | `2.2629 s` / `1.68 s` | `-10.3%` / `-17.3%` | **MEASURED** |
+| Avg Replicas / Pod-Hours | `4.80` / `0.3998` | `4.20` / `0.3499` | `+14.3%` | **MEASURED / ESTIMATED** |
+| Carbon (`417.92 gCO2/kWh`) | `1.67 gCO2` | `1.46 gCO2` | `+14.4%` | **SYNTHETIC / ESTIMATED** |
+| Cost (`$0.07743/hr`) | `$0.03096` | `$0.02709` | `+14.3%` | **SIMULATED / ESTIMATED** |
+
+![Daily Cycle Comparison Chart](images/daily_cycle_chart.png)
+
+### Suite 4 (Archived): Closed-Loop Saturation Spike (`results/archive/spike-v1/`)
+Preserved from initial `spike-load.js` (`40` VUs, `7 min`, `STRESS_MS=200`, prior to HPA probe-timeout parity fix): Custom served `5,241` reqs (`0.00%` err, `0` restarts, `4.57` avg replicas) vs HPA `3,786` reqs (`0.18%` err, `2` restarts/pod, `4.14` avg replicas).
 
 ---
 
-## Known Test Caveats
+## Live Decision Path & Forecast Accuracy Verification
 
-1. **statsmodels RuntimeWarning**: `divide by zero encountered in log` on constant time series (all values equal). This is a statsmodels internal warning and does not affect correctness — the forecaster's exception handler catches the fitting failure and returns a mean fallback.
-
-2. **Prometheus history**: Forecasting tests use in-memory mock data. The real integration path (Prometheus PromQL) requires a running cluster and is not exercised by unit tests.
-
-3. **Kubernetes API tests**: Controller tests that require `kubectl patch` are not included in unit tests (they require a cluster). The policy logic itself is fully tested without Kubernetes.
-
----
-
-## Forecast Accuracy Measurement
-
-To measure forecast accuracy on real Prometheus data after a load test:
-
-```bash
-# Port-forward Prometheus first
-source .venv/bin/activate
-
-python3 - << 'PYEOF'
-import json, urllib.request, urllib.parse
-
-PROM = "http://localhost:9090"
-QUERY = 'rate(http_requests_total{namespace="autoscaler"}[1m])'
-params = urllib.parse.urlencode({"query": QUERY, "step": "60"})
-url = f"{PROM}/api/v1/query_range?{params}&start=now-1h&end=now"
-# (adjust start/end as needed)
-
-import sys
-sys.path.insert(0, "forecasting-service")
-from forecaster import forecast
-
-# Assume you have a list of historical observations from Prometheus
-observations = [5.2, 5.8, 6.1, 8.3, 12.1, 18.4, 22.0, 19.5, 15.2, 11.0]
-result = forecast(observations, evaluate=True)
-print(f"MAE:  {result.mae}")
-print(f"RMSE: {result.rmse}")
-print(f"Method: {result.method}")
-PYEOF
-```
+- **Urgent Scaling (`URGENT_SCALE_UP`)**: Verified across spike and daily runs (`1 → 3 → 5` and `1 → 4 → 5`), overriding cooldown (`60s` remaining) and elevated carbon/cost (`418–476 gCO2/kWh`, `$0.071–$0.077/hr`).
+- **Non-Urgent Deferral (`DEFER`)**: Verified live at `72.9%` and `79.3%` normalized CPU (`carbon=466.7–467.7`, `cost=$0.0727–$0.0729`) AND during the open-loop `spike-arrival-rate.js` ramp (`defer: 1`).
+- **Forecasting Accuracy (`SES`)**:
+  - Live Prometheus 30-min series (`n=31`, `0.222–19.673 req/s`): `method=ses`, `MAE = 9.0285`, `RMSE = 11.6591` (holdout across sharp post-spike drop).
+  - Synthetic sinusoidal `/accuracy` benchmark: `method=ses`, `mae_rolling = 4.2694`, `rmse_rolling = 5.2179`.

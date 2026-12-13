@@ -1,0 +1,37 @@
+{
+  "custom_controller": {
+    "namespace": "autoscaler",
+    "duration_hours": 0.12,
+    "collected_at_utc": "2026-12-13T08:35:49+00:00",
+    "avg_request_rate_rps": 13.027,
+    "p95_latency_seconds": 2.293,
+    "error_rate_rps": 0.0,
+    "avg_replicas": 4.57,
+    "pod_hours": 0.5484,
+    "estimated_carbon_gco2_synthetic": 1.65,
+    "carbon_calculation": "0.55 pod-hours \u00d7 10.0W/replica \u00d7 300.0 gCO2/kWh / 1000 = 1.65 gCO2 [SYNTHETIC FIXTURE \u2014 not real grid data]",
+    "estimated_cost_usd_simulated": 0.02742,
+    "cost_calculation": "0.55 pod-hours \u00d7 $0.0500/hr/replica = $0.02742 [SIMULATED \u2014 not real cloud pricing]",
+    "data_source": "PROMETHEUS_MEASURED"
+  },
+  "hpa_baseline": {
+    "namespace": "autoscaler-baseline",
+    "duration_hours": 0.12,
+    "collected_at_utc": "2026-12-13T08:27:32+00:00",
+    "avg_request_rate_rps": 8.006,
+    "p95_latency_seconds": 2.3318,
+    "error_rate_rps": 0.0,
+    "avg_replicas": 4.14,
+    "pod_hours": 0.4968,
+    "estimated_carbon_gco2_synthetic": 1.49,
+    "carbon_calculation": "0.50 pod-hours \u00d7 10.0W/replica \u00d7 300.0 gCO2/kWh / 1000 = 1.49 gCO2 [SYNTHETIC FIXTURE \u2014 not real grid data]",
+    "estimated_cost_usd_simulated": 0.02484,
+    "cost_calculation": "0.50 pod-hours \u00d7 $0.0500/hr/replica = $0.02484 [SIMULATED \u2014 not real cloud pricing]",
+    "data_source": "PROMETHEUS_MEASURED"
+  },
+  "controller_decisions": {
+    "urgent_scale_up": 2,
+    "cooldown": 1,
+    "no_change": 15
+  }
+}

@@ -92,6 +92,14 @@ Two real-world deployment issues were diagnosed and resolved:
 
 ### Q15. What are the main limitations of this project, and how would you extend it for production?
 **Answer**:  
-- **Limitations**: Single-Deployment controller without CRDs or leader election; local carbon fixture unless ElectricityMaps key is provided; simulated cost curve; fixed 10W/Pod power assumption; 60s polling loop (slower than HPA's 15s loop for sudden spikes).
+- **Limitations**: Single-Deployment controller without CRDs or leader election; local carbon fixture (`280–480 gCO2eq/kWh`, mean `381.25`) unless ElectricityMaps key is provided; simulated cost curve (`$0.03–$0.08/hr`, mean `$0.055`); fixed `10 W/Pod` power assumption ignoring host idle power; 60s polling loop (slower than HPA's 15s loop for sudden spikes).
 - **Production extensions**: Package as a Kubernetes Operator with a Custom Resource Definition (e.g., `CarbonAwareAutoscaler`), integrate KEDA or custom metrics API adapters, query real cloud Spot/Billing APIs and multi-region scheduling (shifting batch workloads across regions, not just delaying replicas), and use carbon-aware pod power attribution via Kepler (eBPF energy monitoring).
+
+### Q16. Why did you add an open-loop `ramping-arrival-rate` test alongside closed-loop `k6` VU tests?
+**Answer**:  
+In closed-loop VU tests (`spike-load.js`, `daily-cycle.js`), each Virtual User waits for the server to respond before issuing the next request. If one autoscaler has higher latency or Pod restarts, the client backs off and sends fewer total requests — meaning the two systems do not receive identical offered traffic (e.g., `3,786` vs `5,241` requests in our initial closed-loop run). Using `k6`'s `ramping-arrival-rate` executor (`spike-arrival-rate.js`) fixes the offered request rate (`2,729` vs `2,721` requests, `0%` errors) independent of server latency, enabling a true apples-to-apples comparison that revealed a `7.6%` pod-hour reduction alongside a `0.96s` vs `0.25s` ramp-up p95 latency trade-off.
+
+### Q17. Why did `kubectl port-forward` drop during 40-VU load testing, and how did you solve it?
+**Answer**:  
+`kubectl port-forward svc/sample-workload` tunnels traffic to a single selected Pod rather than load-balancing across all scaled replicas, and its SPDY stream resets under heavy 40-VU concurrency or Pod termination. Running `grafana/k6` inside the cluster against the Kubernetes `ClusterIP` DNS (`sample-workload.<namespace>.svc.cluster.local:8000`) routes traffic through `kube-proxy` across every healthy Pod replica without tunnel drops.
 

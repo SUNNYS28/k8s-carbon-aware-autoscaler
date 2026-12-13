@@ -20,12 +20,12 @@
 |---|---|
 | Sample workload | Python FastAPI + `prometheus_client` |
 | Forecasting | Python + `statsmodels` Simple Exponential Smoothing (`SES`) |
-| Carbon signal | ElectricityMaps API (optional) / Deterministic 24h fixture (`SYNTHETIC`) |
+| Carbon signal | ElectricityMaps API (optional) / Deterministic 24h fixture (`FIXTURE/SYNTHETIC`) |
 | Cost signal | Simulated sinusoidal curve (`SIMULATED` — not real cloud pricing) |
 | Controller | Python + `kubernetes` client (least-privilege RBAC) |
 | Monitoring | Prometheus + Grafana (`kube-prometheus-stack`) |
 | Cluster | `k3d` (local k3s in Docker, zero cloud cost) |
-| Load tests | `k6` (`steady-load.js`, `spike-load.js`, `daily-cycle.js`) |
+| Load tests | `k6` (`steady-load.js`, `spike-load.js`, `spike-arrival-rate.js`, `daily-cycle.js`) |
 | Packaging & Quality | Multi-stage Dockerfiles, Kubernetes YAML, `pytest`, `ruff` |
 
 ---
@@ -36,7 +36,7 @@
 - Docker Desktop >= 24
 - `k3d` >= 5.x, `kubectl` >= 1.28, `helm` >= 3.x
 - Python >= 3.11
-- `k6` (optional locally; evaluation also supports in-cluster `grafana/k6`)
+- `k6` (local or in-cluster `grafana/k6` for Service-load-balanced tests)
 
 ---
 
@@ -64,7 +64,7 @@ kubectl logs -n autoscaler deployment/carbon-controller --tail=20
 ## Port-Forward & Demo Commands
 
 ```bash
-# Port-forward services (separate terminals)
+# Port-forward UIs & services (separate terminals)
 kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80
 kubectl port-forward -n monitoring svc/prometheus-operated 9090:9090
 kubectl port-forward -n autoscaler svc/sample-workload 8000:8000
@@ -80,7 +80,7 @@ python -m pytest tests/ -v
 ruff check .
 
 # Evaluate against live Prometheus
-python scripts/evaluate.py --prometheus-url http://localhost:9090 --duration-hours 0.12
+python scripts/evaluate.py --prometheus-url http://localhost:9090 --duration-hours 0.1083
 
 # Dry-run evaluation (no cluster needed — labeled synthetic example)
 python scripts/evaluate.py --dry-run
@@ -88,27 +88,26 @@ python scripts/evaluate.py --dry-run
 
 ---
 
-## Measured Evaluation Results (`spike-load.js`)
+## Measured Evaluation Results
 
-Sequential 7-minute identical `k6` spike tests (`0 → 5 → 40 → 5 → 0` VUs) run in-cluster against `autoscaler-baseline` (HPA) and `autoscaler` (custom controller) on `2026-12-13`:
+### Headline Comparison: Equivalent Offered Traffic (`spike-arrival-rate.js`)
 
-| Metric | Custom Controller (`autoscaler`) | HPA Baseline (`autoscaler-baseline`) | Diff | Source |
+Using an open-loop `ramping-arrival-rate` schedule (`1 → 14 → 1 req/s`, `6.5 min`, `STRESS_MS=100`, identical probe timeouts) so both autoscalers receive the **exact same offered request rate**:
+
+| Metric | Custom Controller (`autoscaler`) | HPA Baseline (`autoscaler-baseline`) | Diff | Data Type |
 |---|---:|---:|---:|---|
-| Avg Request Rate (Prometheus) | `13.027 req/s` | `8.006 req/s` | `+62.7%` | **MEASURED** |
-| p95 Latency (Prometheus) | `2.2930 s` | `2.3318 s` | `-1.7%` | **MEASURED** |
-| k6 Client Throughput | `12.47 req/s` (5,241 reqs) | `9.01 req/s` (3,786 reqs) | `+38.4%` | **MEASURED** |
-| k6 Client p95 Latency | `2.41 s` (max `3.14 s`) | `4.95 s` (max `11.87 s`) | `-51.3%` | **MEASURED** |
-| k6 Failed Requests | `0.00%` (0/5,241) | `0.18%` (7/3,786) | — | **MEASURED** |
-| Avg Replicas (Prometheus) | `4.57` | `4.14` | `+10.4%` | **MEASURED** |
-| Pod-Hours | `0.5484` | `0.4968` | `+10.4%` | **ESTIMATED** |
-| Carbon [SYNTHETIC] | `1.65 gCO2` | `1.49 gCO2` | `+10.7%` | **SYNTHETIC** |
-| Cost [SIMULATED] | `$0.0274` | `$0.0248` | `+10.4%` | **SIMULATED** |
+| Completed Requests (k6) | `2,721` (`6.98 req/s`) | `2,729` (`6.99 req/s`) | `-0.3%` | **MEASURED** |
+| Avg Request Rate (Prometheus) | `8.085 req/s` | `8.228 req/s` | `-1.7%` | **MEASURED** |
+| p95 Latency (Prometheus / k6) | `0.9637 s` / `2.19 s` | `0.2452 s` / `0.382 s` | `+293%` | **MEASURED** |
+| Error Rate | `0.00%` (`0.0000 req/s`) | `0.00%` (`0.0000 req/s`) | — | **MEASURED** |
+| Avg Replicas (Prometheus) | `4.00` | `4.33` | `-7.6%` | **MEASURED** |
+| Pod-Hours | `0.4332` | `0.4689` | `-7.6%` | **ESTIMATED** |
+| Estimated Carbon (`427.56 gCO2/kWh`, `10W`) | `1.85 gCO2` | `2.00 gCO2` | `-7.5%` | **SYNTHETIC / ESTIMATED** |
+| Estimated Cost (`$0.07680/hr/replica`) | `$0.03327` | `$0.03602` | `-7.6%` | **SIMULATED / ESTIMATED** |
 
 ![Evaluation Comparison Chart](docs/images/comparison_chart.png)
 
-> **Key takeaway (Safety-First Trade-off)**: During the spike test, carbon (`~470 gCO2/kWh`) and simulated cost (`~$0.072/hr`) were both elevated, yet `carbon-controller` immediately scaled `1 → 4 → 5` replicas via `URGENT_SCALE_UP` (never delaying urgent capacity). It consumed `+10.4%` more pod-hours than HPA, eliminating request failures (`0.00%` vs `0.18%`) and Pod restarts (`0` vs `2`) while serving `+62.7%` more server-side throughput. Separately, under moderate load (`73%–79%` CPU), live controller logs confirmed `action: "defer"` when scaling was non-urgent.
-
-See `results/evaluation_results.csv`, `results/evaluation_results.json`, and [docs/TESTING_AND_EVALUATION.md](docs/TESTING_AND_EVALUATION.md).
+> **Key Trade-off Explained**: Under equivalent open-loop traffic (`2,721` vs `2,729` requests, `0%` errors), the custom controller exercised `defer: 1`, `urgent_scale_up: 2`, `cooldown: 1`, and `no_change: 12`, using **`7.6%` fewer pod-hours** (and lower synthetic carbon / simulated cost), while HPA reacted sooner during the ramp (`15s` sync vs `60s` reconcile loop) for lower transient p95 latency (`0.25s` vs `0.96s`). Additional closed-loop suites (`steady-load.js`, `daily-cycle.js`, and archived `spike-load.js`) are documented in [docs/TESTING_AND_EVALUATION.md](docs/TESTING_AND_EVALUATION.md) and `results/`.
 
 ---
 
@@ -121,14 +120,14 @@ K8s autoscaler/
 ├── carbon-cost-service/      # Carbon intensity (fixture/live) + simulated cost API
 ├── controller/               # Custom Kubernetes reconciliation controller + policy
 ├── k8s-manifests/            # Namespaces, RBAC, Deployments, HPA, ServiceMonitors, Grafana JSON
-├── load-tests/               # k6 steady-load.js, spike-load.js, daily-cycle.js
+├── load-tests/               # k6 steady-load.js, spike-load.js, spike-arrival-rate.js, daily-cycle.js
 ├── tests/                    # Pytest unit tests (63 tests)
 ├── scripts/                  # setup-cluster.sh, build-and-deploy.sh, evaluate.py, run-demo.sh, teardown.sh
-├── results/                  # Measured evaluation outputs & comparison chart
-├── docs/                     # Architecture, ADRs, learning guide, setup, testing, viva Q&A
+├── results/                  # Measured evaluation CSV/JSON/PNG outputs + results/archive/
+├── docs/                     # Architecture, ADRs, learning guide, setup, testing, demo, viva Q&A
 ├── HANDOVER_REPORT.md        # Model continuation handover checkpoint report
 ├── PROJECT_PLAN.md           # Project phases and acceptance criteria
-├── PROJECT_STATUS.md         # Live checkpoint status & verified results
+├── PROJECT_STATUS.md         # Final verified status & measured results
 └── .env.example              # Configuration reference (no secrets)
 ```
 
@@ -141,21 +140,21 @@ K8s autoscaler/
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Component design, data flow, and policy tree
 - [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md) — Beginner-friendly walkthrough for students
 - [docs/SETUP_AND_RUN.md](docs/SETUP_AND_RUN.md) — Step-by-step installation and execution guide
-- [docs/TESTING_AND_EVALUATION.md](docs/TESTING_AND_EVALUATION.md) — Test strategy and measured evaluation report
+- [docs/TESTING_AND_EVALUATION.md](docs/TESTING_AND_EVALUATION.md) — Full test strategy, methodology audit, and all measured results
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — Common errors and fixes
 - [docs/GLOSSARY.md](docs/GLOSSARY.md) — Plain-English technical glossary
 - [docs/DECISIONS.md](docs/DECISIONS.md) & [docs/adr/](docs/adr/) — Architecture Decision Records
-- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — 3–5 minute live demonstration script
-- [docs/VIVA_AND_INTERVIEW_QA.md](docs/VIVA_AND_INTERVIEW_QA.md) — Viva voce & SRE interview Q&A
+- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — Complete live demonstration guide (commands, expected outputs, Grafana, architecture)
+- [docs/VIVA_AND_INTERVIEW_QA.md](docs/VIVA_AND_INTERVIEW_QA.md) — Academic viva & SRE interview Q&A
 
 ---
 
 ## Limitations
 
 1. **Student-scale controller**: Manages a single Deployment in a single namespace; no CRDs or leader election.
-2. **Synthetic carbon data**: Uses the 24h fixture (`FIXTURE`) unless `ELECTRICITY_MAPS_API_KEY` is supplied.
-3. **Simulated cost**: Sinusoidal cost curve (`SIMULATED`), not real cloud provider billing.
-4. **Fixed power assumption**: Carbon estimate assumes `10 W` per replica (`WATTS_PER_REPLICA`).
+2. **Fixture carbon data**: Uses the deterministic 24h fixture (`280–480 gCO2eq/kWh`, mean `381.25`) unless `ELECTRICITY_MAPS_API_KEY` is supplied.
+3. **Simulated cost**: Sinusoidal cost curve (`$0.03–$0.08/hr/replica`, mean `$0.055/hr`), not real cloud provider billing.
+4. **Linear power model**: Carbon calculations assume a fixed `10 W` per replica (`WATTS_PER_REPLICA`), ignoring host idle power and dynamic CPU power curves.
 
 ---
 
