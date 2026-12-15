@@ -44,7 +44,7 @@
 
 ```bash
 # 1. Enter project
-cd "K8s autoscaler"
+cd k8s-carbon-aware-autoscaler
 
 # 2. Set up cluster + monitoring + Python virtualenv (idempotent)
 bash scripts/setup-cluster.sh
