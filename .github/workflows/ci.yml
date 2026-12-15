@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Ruff Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff
+        run: python -m pip install --upgrade pip && pip install ruff==0.17.2
+
+      - name: Run Ruff linting
+        run: ruff check .
+
+  test:
+    name: Pytest Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "**/requirements.txt"
+
+      - name: Install service and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          for req_file in \
+            sample-workload/requirements.txt \
+            forecasting-service/requirements.txt \
+            carbon-cost-service/requirements.txt \
+            controller/requirements.txt; do
+            pip install -r "$req_file"
+          done
+          pip install pytest==9.1.1
+
+      - name: Run pytest suite
+        run: python -m pytest tests/ -v

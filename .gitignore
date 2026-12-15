@@ -25,7 +25,17 @@ coverage.xml
 # Environment secrets — NEVER commit
 .env
 *.env
+.env.*
 !.env.example
+
+# Keys, certificates, and local databases
+*.pem
+*.key
+*.crt
+*.p12
+*.db
+*.sqlite
+*.sqlite3
 
 # IDE
 .vscode/
@@ -38,17 +48,14 @@ coverage.xml
 kubeconfig
 *.kubeconfig
 
-# Generated results (large files)
-results/*.csv
-results/*.png
+# Generated temporary reports (CSV/PNG outputs are tracked as evidence)
 results/*.html
 
 # Node / k6 build artifacts
 node_modules/
 
-# Docker
-.dockerignore
-
-# Logs
+# Temporary files and logs
+tmp/
+*.tmp
 *.log
 logs/

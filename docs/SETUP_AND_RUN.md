@@ -21,6 +21,8 @@ k6 version          # optional (for load tests)
 cd "K8s autoscaler"
 
 # Creates cluster + installs kube-prometheus-stack + creates namespaces + sets up venv
+# Optional: set GRAFANA_ADMIN_PASSWORD before running (falls back to local-only 'admin' if unset;
+# never use that default on a shared or externally accessible cluster)
 bash scripts/setup-cluster.sh
 ```
 
@@ -106,7 +108,7 @@ curl http://localhost:8020/signals
 curl "http://localhost:9090/api/v1/query?query=up"
 # Expected: JSON with many services
 
-# Grafana: open http://localhost:3000 in browser (admin/admin)
+# Grafana: open http://localhost:3000 in browser (user: admin; retrieve password via kubectl get secret)
 ```
 
 ## Step 5: Verify Controller Is Running
@@ -177,7 +179,10 @@ Results are saved to:
 ## Step 10: View Grafana Dashboard
 
 1. Open http://localhost:3000 in browser
-2. Login: `admin` (default `admin`, or retrieve auto-generated password with `kubectl get secret -n monitoring monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d`)
+2. Login with username `admin` and the password configured via `GRAFANA_ADMIN_PASSWORD` (if left unset during local k3d setup, `scripts/setup-cluster.sh` uses a documented local-only `admin` fallback — never use that default on a shared or externally accessible cluster). Retrieve the active secret anytime with:
+   ```bash
+   kubectl get secret -n monitoring monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
+   ```
 3. Navigate to Dashboards → Carbon-Aware Autoscaler — Comparison Dashboard
 
 The dashboard shows: replica counts, current vs forecast load, carbon intensity, simulated cost, and scaling decisions.

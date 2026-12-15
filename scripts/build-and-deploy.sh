@@ -150,7 +150,7 @@ echo "════════════════════════�
 echo ""
 echo "Port-forward commands (run each in a separate terminal):"
 echo ""
-echo "  # Grafana (user: admin, password: admin)"
+echo "  # Grafana (user: admin; retrieve password with: kubectl get secret -n monitoring monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo)"
 echo "  kubectl port-forward -n monitoring svc/monitoring-grafana 3000:80"
 echo ""
 echo "  # Prometheus"

@@ -162,11 +162,13 @@ kubectl get pod -n autoscaler -l app=sample-workload -o json | \
 ## 5. Grafana Issues
 
 ### Cannot login to Grafana
-**Default credentials**: admin / admin
+**Username**: `admin`
 
-If changed:
+If `GRAFANA_ADMIN_PASSWORD` was unset when running `scripts/setup-cluster.sh`, the local k3d demo setup falls back to `admin` (for isolated local development only — never use the default password on a shared or externally accessible cluster).
+
+Retrieve the active password from Kubernetes:
 ```bash
-kubectl get secret -n monitoring monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret -n monitoring monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
 ```
 
 ---

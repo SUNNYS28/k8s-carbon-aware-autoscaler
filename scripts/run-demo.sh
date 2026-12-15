@@ -108,6 +108,6 @@ fi
 
 demo ""
 demo "Demo complete! Results in: ${PROJECT_ROOT}/results/"
-demo "Open Grafana: http://localhost:3000 (admin/admin)"
+demo "Open Grafana: http://localhost:3000 (user: admin; retrieve password from monitoring-grafana secret)"
 demo "  → Dashboards → Carbon-Aware Autoscaler"
 demo ""

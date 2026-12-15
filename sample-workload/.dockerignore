@@ -1,0 +1,41 @@
+# Exclude non-runtime files from Docker build context
+.git/
+.gitignore
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Environment files, keys, and secrets
+.env
+*.env
+.env.*
+*.pem
+*.key
+*.crt
+*.p12
+*.db
+*.sqlite
+*.sqlite3
+kubeconfig
+*.kubeconfig
+
+# Test and lint caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+tests/
+
+# Local logs, temp files, and OS files
+*.log
+logs/
+tmp/
+*.tmp
+.DS_Store

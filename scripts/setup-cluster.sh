@@ -67,11 +67,16 @@ else
     helm repo add prometheus-community https://prometheus-community.github.io/helm-charts || true
     helm repo update
 
+    GRAFANA_ADMIN_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-admin}"
+    if [ "${GRAFANA_ADMIN_PASSWORD}" = "admin" ]; then
+        warn "Using default local-only Grafana admin password fallback. Never use this default on a shared or externally accessible cluster — set GRAFANA_ADMIN_PASSWORD instead."
+    fi
+
     info "Installing kube-prometheus-stack (this takes 2–3 minutes)..."
     kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
     helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
         --namespace monitoring \
-        --set grafana.adminPassword=admin \
+        --set "grafana.adminPassword=${GRAFANA_ADMIN_PASSWORD}" \
         --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
         --set prometheus.prometheusSpec.podMonitorSelectorNilUsesHelmValues=false \
         --wait --timeout=300s
