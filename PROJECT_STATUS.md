@@ -1,7 +1,6 @@
 # PROJECT_STATUS.md — Cost/Carbon-Aware Kubernetes Autoscaler
 
-**Last updated**: 2026-12-13  
-**Current model**: Gemini 4 Hydrogen (continued from Claude Sonnet 4.6 checkpoint `94a8ecd`)
+**Last updated**: 2026-12-15  
 
 ---
 
