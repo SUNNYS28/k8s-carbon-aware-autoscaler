@@ -35,9 +35,9 @@ trap cleanup EXIT
 
 # ── Verify services are up ────────────────────────────────────────────────────
 step "Verifying services..."
-for url_label in "http://localhost:8000/health:custom-controller-workload" "http://localhost:8001/health:hpa-baseline-workload"; do
-    url="${url_label%%:*}"
-    label="${url_label##*:}"
+for url_label in "http://localhost:8000/health|custom-controller-workload" "http://localhost:8001/health|hpa-baseline-workload"; do
+    url="${url_label%%|*}"
+    label="${url_label#*|}"
     if curl -sf "$url" &>/dev/null; then
         info "  ✓ ${label} is up"
     else

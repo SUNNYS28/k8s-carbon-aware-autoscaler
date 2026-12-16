@@ -161,10 +161,17 @@ def init_kubernetes():
 
 # ── Helper: fetch current deployment info ────────────────────────────────────
 def get_deployment_replicas(apps_v1, namespace: str, name: str) -> int | None:
-    """Return current ready replica count or None on error."""
+    """Return the Deployment's desired replica count, or None on error.
+
+    Ready replicas are observed separately by Kubernetes and can temporarily
+    lag behind the desired count during scheduling and rollouts. Scaling
+    decisions must use spec.replicas so an in-progress rollout does not cause
+    the controller to mistake unavailable pods for a lower desired scale.
+    """
     try:
         dep = apps_v1.read_namespaced_deployment(name=name, namespace=namespace)
-        return dep.status.ready_replicas or dep.spec.replicas or 1
+        desired_replicas = dep.spec.replicas
+        return desired_replicas if desired_replicas is not None else 1
     except Exception as exc:
         logger.warning("Failed to read deployment %s/%s: %s", namespace, name, exc)
         LOOP_ERRORS.labels(error_type="k8s_read").inc()
@@ -192,11 +199,12 @@ def patch_replicas(apps_v1, namespace: str, name: str, desired: int) -> bool:
 
 
 # ── Helper: query current load from Prometheus ───────────────────────────────
-def get_current_load(current_replicas: int) -> float:
+def get_current_load(current_replicas: int) -> float | None:
     """
     Query Prometheus for recent CPU utilization or request rate.
     Returns normalized load fraction (0.0 = idle, 1.0 = at capacity, >1.0 = overloaded).
-    Falls back to 0.5 (safe default) on failure.
+    Returns None when neither metric is available; callers must not treat
+    missing telemetry as a measured load value.
     """
     # Try CPU utilization first (requires metrics-server / kube-state-metrics)
     query = (
@@ -239,8 +247,9 @@ def get_current_load(current_replicas: int) -> float:
     except Exception:
         pass
 
-    logger.warning("Could not fetch load from Prometheus; using default 0.5")
-    return 0.5  # safe neutral default
+    logger.warning("Could not fetch load from Prometheus; load telemetry is unavailable")
+    LOOP_ERRORS.labels(error_type="prometheus_load_unavailable").inc()
+    return None
 
 
 # ── Helper: query forecasting service ────────────────────────────────────────
@@ -329,6 +338,15 @@ def reconcile(apps_v1) -> None:
             return
 
         current_load = get_current_load(current_replicas)
+        if current_load is None:
+            # Fail closed: do not scale from fabricated load data. A later
+            # reconciliation can retry when Prometheus telemetry recovers.
+            logger.error(
+                "Current load telemetry unavailable; preserving %d replicas and skipping reconcile",
+                current_replicas,
+            )
+            CURRENT_REPLICAS.set(current_replicas)
+            return
 
         # 2. Forecast
         forecast_load, forecast_method, forecast_warning = get_forecast(current_replicas)

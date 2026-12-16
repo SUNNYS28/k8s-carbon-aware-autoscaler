@@ -126,33 +126,50 @@ def gather_namespace_metrics(
         url=url,
         eval_time=eval_time,
     )
-    metrics["avg_replicas"] = round(avg_replicas, 2) if avg_replicas is not None else 1.0
+    metrics["avg_replicas"] = round(avg_replicas, 2) if avg_replicas is not None else None
 
-    # Total pod-hours
-    pod_hours = (metrics["avg_replicas"] or 1.0) * duration_hours
-    metrics["pod_hours"] = round(pod_hours, 4)
+    # Total pod-hours. Do not invent a replica count when Prometheus has no data.
+    pod_hours = (
+        metrics["avg_replicas"] * duration_hours
+        if metrics["avg_replicas"] is not None
+        else None
+    )
+    metrics["pod_hours"] = round(pod_hours, 4) if pod_hours is not None else None
 
     # Estimated carbon [SYNTHETIC ESTIMATE]
-    kwh = pod_hours * WATTS_PER_REPLICA / 1000.0
-    carbon_g = kwh * carbon_gco2_kwh
     metrics["carbon_rate_gco2_kwh_used"] = round(carbon_gco2_kwh, 2)
-    metrics["estimated_carbon_gco2_synthetic"] = round(carbon_g, 2)
-    metrics["carbon_calculation"] = (
-        f"{pod_hours:.4f} pod-hours × {WATTS_PER_REPLICA}W/replica × "
-        f"{carbon_gco2_kwh:.1f} gCO2/kWh / 1000 = {carbon_g:.2f} gCO2 "
-        f"[SYNTHETIC FIXTURE — not real grid data]"
-    )
+    if pod_hours is not None:
+        kwh = pod_hours * WATTS_PER_REPLICA / 1000.0
+        carbon_g = kwh * carbon_gco2_kwh
+        metrics["estimated_carbon_gco2_synthetic"] = round(carbon_g, 2)
+        metrics["carbon_calculation"] = (
+            f"{pod_hours:.4f} pod-hours × {WATTS_PER_REPLICA}W/replica × "
+            f"{carbon_gco2_kwh:.1f} gCO2/kWh / 1000 = {carbon_g:.2f} gCO2 "
+            f"[SYNTHETIC FIXTURE — not real grid data]"
+        )
+    else:
+        metrics["estimated_carbon_gco2_synthetic"] = None
+        metrics["carbon_calculation"] = "Unavailable: average replica metric missing from Prometheus"
 
     # Estimated cost [SIMULATED]
-    cost_usd = pod_hours * cost_usd_per_hr
     metrics["cost_rate_usd_hr_used"] = round(cost_usd_per_hr, 5)
-    metrics["estimated_cost_usd_simulated"] = round(cost_usd, 5)
-    metrics["cost_calculation"] = (
-        f"{pod_hours:.4f} pod-hours × ${cost_usd_per_hr:.5f}/hr/replica "
-        f"= ${cost_usd:.5f} [SIMULATED — not real cloud pricing]"
-    )
+    if pod_hours is not None:
+        cost_usd = pod_hours * cost_usd_per_hr
+        metrics["estimated_cost_usd_simulated"] = round(cost_usd, 5)
+        metrics["cost_calculation"] = (
+            f"{pod_hours:.4f} pod-hours × ${cost_usd_per_hr:.5f}/hr/replica "
+            f"= ${cost_usd:.5f} [SIMULATED — not real cloud pricing]"
+        )
+    else:
+        metrics["estimated_cost_usd_simulated"] = None
+        metrics["cost_calculation"] = "Unavailable: average replica metric missing from Prometheus"
 
-    metrics["data_source"] = "PROMETHEUS_MEASURED" if rps is not None else "PROMETHEUS_NO_DATA"
+    if rps is not None and avg_replicas is not None:
+        metrics["data_source"] = "PROMETHEUS_MEASURED"
+    elif any(value is not None for value in (rps, p95, errors, avg_replicas)):
+        metrics["data_source"] = "PROMETHEUS_PARTIAL"
+    else:
+        metrics["data_source"] = "PROMETHEUS_NO_DATA"
     return metrics
 
 
@@ -251,16 +268,17 @@ def generate_charts(
         labels = ["Custom\nController", "HPA\nBaseline"]
 
         for ax, (key, title, note) in zip(axes, metrics, strict=False):
-            custom_val = custom.get(key) or 0
-            baseline_val = baseline.get(key) or 0
-            bars = ax.bar(labels, [custom_val, baseline_val], color=colors, alpha=0.85)
+            raw_values = [custom.get(key), baseline.get(key)]
+            plot_values = [value if value is not None else 0 for value in raw_values]
+            bars = ax.bar(labels, plot_values, color=colors, alpha=0.85)
             ax.set_title(f"{title}\n({note})", fontsize=8)
             ax.set_ylabel(title.split("(")[-1].replace(")", ""), fontsize=7)
-            for bar, val in zip(bars, [custom_val, baseline_val], strict=False):
+            for bar, val in zip(bars, raw_values, strict=False):
+                label = f"{val:.3f}" if val is not None else "N/A"
                 ax.text(
                     bar.get_x() + bar.get_width() / 2,
                     bar.get_height() * 1.02,
-                    f"{val:.3f}",
+                    label,
                     ha="center",
                     fontsize=7,
                 )

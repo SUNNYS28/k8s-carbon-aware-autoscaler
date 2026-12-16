@@ -122,5 +122,5 @@ ruff check .
 python scripts/evaluate.py --prometheus-url http://localhost:9090 --duration-hours 0.1083
 ```
 **Expected output**:
-- `63 passed` in pytest, `All checks passed!` in ruff.
+- `68 passed` in pytest, `All checks passed!` in ruff.
 - `evaluate.py` writes `results/evaluation_results.csv`, `results/evaluation_results.json`, and `results/comparison_chart.png` clearly distinguishing **MEASURED** (Prometheus RPS, p95 latency, replicas), **ESTIMATED** (pod-hours), **SYNTHETIC** (carbon fixture), and **SIMULATED** (cost curve).

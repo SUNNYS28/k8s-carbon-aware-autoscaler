@@ -20,7 +20,7 @@ source .venv/bin/activate
 python -m pytest tests/ -v
 ```
 
-**Verified result**: `63 passed, 6 warnings` (`statsmodels` `divide by zero` RuntimeWarning on constant-series edge case — caught safely by fallback).
+**Verified result**: `68 passed, 6 warnings` (`statsmodels` `divide by zero` RuntimeWarning on constant-series edge case — caught safely by fallback).
 
 - `tests/test_policy.py` (24 tests): Urgent scaling, cooldown override, carbon+cost deferral, deferral expiry, conservative scale-down, forecast `None` fallback, replica bounds.
 - `tests/test_controller_forecast.py` (3 tests): `parse_forecast_response()` RPS normalization by capacity, ignoring `synthetic_fallback`, negative clamping.

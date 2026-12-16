@@ -18,7 +18,9 @@ k6 version          # optional (for load tests)
 ## Step 1: Cluster Setup
 
 ```bash
-cd "K8s autoscaler"
+# Clone the public repository (skip this if you already have a local clone)
+git clone https://github.com/SUNNYS28/k8s-carbon-aware-autoscaler.git
+cd k8s-carbon-aware-autoscaler
 
 # Creates cluster + installs kube-prometheus-stack + creates namespaces + sets up venv
 # Optional: set GRAFANA_ADMIN_PASSWORD before running (falls back to local-only 'admin' if unset;
@@ -126,7 +128,7 @@ kubectl logs -n autoscaler deployment/carbon-controller --tail=20
 ```bash
 source .venv/bin/activate
 python -m pytest tests/ -v
-# Expected: 63 passed, 6 warnings
+# Expected: 68 passed, 6 warnings
 ```
 
 ## Step 7: Run Linting
